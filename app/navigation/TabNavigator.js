@@ -5,12 +5,14 @@ import HomeScreen from '../screens/home/HomeScreen';
 import StoreScreen from '../screens/store/StoreScreen';
 import LoyaltyScreen from '../screens/loyalty/LoyaltyScreen';
 import ProfileScreen from '../screens/profile/ProfileScreen';
+import { useLanguage } from '../context/LanguageContext';
 
 const Tab = createBottomTabNavigator();
 const icon = (emoji) => () => <Text style={{ fontSize: 22 }}>{emoji}</Text>;
 
 export default function TabNavigator() {
   const insets = useSafeAreaInsets();
+  const { t } = useLanguage();
 
   return (
     <Tab.Navigator
@@ -32,10 +34,26 @@ export default function TabNavigator() {
         },
       }}
     >
-      <Tab.Screen name="Home" component={HomeScreen} options={{ tabBarIcon: icon('🏠'), tabBarLabel: 'Home' }} />
-      <Tab.Screen name="Store" component={StoreScreen} options={{ tabBarIcon: icon('🛒'), tabBarLabel: 'Store' }} />
-      <Tab.Screen name="Rewards" component={LoyaltyScreen} options={{ tabBarIcon: icon('⭐'), tabBarLabel: 'Rewards' }} />
-      <Tab.Screen name="Profile" component={ProfileScreen} options={{ tabBarIcon: icon('👤'), tabBarLabel: 'Profile' }} />
+      <Tab.Screen
+        name="Home"
+        component={HomeScreen}
+        options={{ tabBarIcon: icon('🏠'), tabBarLabel: t('nav.home') }}
+      />
+      <Tab.Screen
+        name="Store"
+        component={StoreScreen}
+        options={{ tabBarIcon: icon('🛒'), tabBarLabel: t('nav.store') }}
+      />
+      <Tab.Screen
+        name="Rewards"
+        component={LoyaltyScreen}
+        options={{ tabBarIcon: icon('⭐'), tabBarLabel: t('nav.rewards') }}
+      />
+      <Tab.Screen
+        name="Profile"
+        component={ProfileScreen}
+        options={{ tabBarIcon: icon('👤'), tabBarLabel: t('nav.profile') }}
+      />
     </Tab.Navigator>
   );
 }

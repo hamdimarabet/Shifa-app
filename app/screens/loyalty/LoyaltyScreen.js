@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react';
 import {
   View, Text, ScrollView,
-  StyleSheet, ActivityIndicator, TouchableOpacity
+  StyleSheet, ActivityIndicator
 } from 'react-native';
 import { supabase } from '../../lib/supabase';
+import { useLanguage } from '../../context/LanguageContext';
 
+/* Level names stay as stored values; only labels around them are translated. */
 const LEVELS = [
   { name: 'Bronze', min: 0, max: 999, color: '#CD7F32', emoji: '🥉' },
   { name: 'Silver', min: 1000, max: 1999, color: '#C0C0C0', emoji: '🥈' },
@@ -12,51 +14,33 @@ const LEVELS = [
   { name: 'Platinum', min: 5000, max: 99999, color: '#1D9E75', emoji: '💎' },
 ];
 
-const BADGES = [
-  { id: 'first_login', label: 'First Login', emoji: '👋', desc: 'Joined Shifa' },
-  { id: 'first_chat', label: 'AI Explorer', emoji: '🤖', desc: 'First chat with Ria' },
-  { id: 'first_scan', label: 'Meal Scanner', emoji: '📸', desc: 'Scanned first meal' },
-  { id: 'first_purchase', label: 'Shifa Shopper', emoji: '🛒', desc: 'First purchase' },
-  { id: 'points_500', label: 'Rising Star', emoji: '⭐', desc: 'Reached 500 points' },
-  { id: 'points_1000', label: 'Health Hero', emoji: '🏆', desc: 'Reached 1000 points' },
-  { id: 'points_2000', label: 'Gold Member', emoji: '🥇', desc: 'Reached 2000 points' },
-  { id: 'points_5000', label: 'Platinum Elite', emoji: '💎', desc: 'Reached 5000 points' },
-];
-
-const REWARDS = [
-  { points: 500, label: 'Free Delivery', emoji: '🚚', desc: 'Get free delivery on your next order' },
-  { points: 1000, label: '10% Discount', emoji: '🎟️', desc: '10% off your next purchase' },
-  { points: 2000, label: 'Free Supplement', emoji: '🎁', desc: 'Choose any supplement for free' },
-  { points: 5000, label: 'VIP Package', emoji: '👑', desc: 'Full wellness package worth $200' },
-];
-
 export default function LoyaltyScreen() {
+  const { t, isRTL, language } = useLanguage();
+
   const [loyalty, setLoyalty] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [profile, setProfile] = useState(null);
 
   useEffect(() => {
     fetchData();
   }, []);
 
   const fetchData = async () => {
-    const { data: { user } } = await supabase.auth.getUser();
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
 
-    const { data: loyaltyData } = await supabase
-      .from('loyalty')
-      .select('*')
-      .eq('id', user.id)
-      .single();
+      const { data: loyaltyData } = await supabase
+        .from('loyalty')
+        .select('*')
+        .eq('id', user.id)
+        .single();
 
-    const { data: profileData } = await supabase
-      .from('user_profiles')
-      .select('name')
-      .eq('id', user.id)
-      .single();
-
-    setLoyalty(loyaltyData);
-    setProfile(profileData);
-    setLoading(false);
+      setLoyalty(loyaltyData);
+    } catch (error) {
+      console.log('LOYALTY FETCH ERROR:', error);
+    } finally {
+      setLoading(false);
+    }
   };
 
   if (loading) {
@@ -68,11 +52,62 @@ export default function LoyaltyScreen() {
   }
 
   const points = loyalty?.points || 0;
-  const currentLevel = LEVELS.find(l => points >= l.min && points <= l.max) || LEVELS[0];
+  const currentLevel =
+    LEVELS.find(l => points >= l.min && points <= l.max) || LEVELS[0];
   const nextLevel = LEVELS[LEVELS.indexOf(currentLevel) + 1];
   const progressPercent = nextLevel
     ? ((points - currentLevel.min) / (nextLevel.min - currentLevel.min)) * 100
     : 100;
+
+  const EARN_ACTIONS = [
+    { key: 'earnProfile', pts: 50, emoji: '👤' },
+    { key: 'earnChat', pts: 50, emoji: '🤖' },
+    { key: 'earnScan', pts: 50, emoji: '📸' },
+    { key: 'earnBuy', pts: 100, emoji: '🛒' },
+    { key: 'earnDaily', pts: 10, emoji: '📅' },
+  ];
+
+  const REWARDS = [
+    { points: 500, emoji: '🚚', labelKey: 'rewardDelivery' },
+    { points: 1000, emoji: '🎟️', labelKey: 'rewardDiscount' },
+    { points: 2000, emoji: '🎁', labelKey: 'rewardFree' },
+    { points: 5000, emoji: '👑', labelKey: 'rewardVip' },
+  ];
+
+  /* Reward labels live here so the file stays readable. */
+  const REWARD_TEXT = {
+    rewardDelivery: {
+      ar: ['توصيل مجاني', 'توصيل مجاني على طلبك القادم'],
+      fr: ['Livraison offerte', 'Livraison gratuite sur votre prochaine commande'],
+      en: ['Free delivery', 'Free delivery on your next order'],
+    },
+    rewardDiscount: {
+      ar: ['خصم 10%', 'خصم 10% على مشترياتك القادمة'],
+      fr: ['10% de remise', '10% sur votre prochain achat'],
+      en: ['10% discount', '10% off your next purchase'],
+    },
+    rewardFree: {
+      ar: ['منتج مجاني', 'اختر أي مكمل غذائي مجاناً'],
+      fr: ['Produit offert', 'Choisissez un complément gratuitement'],
+      en: ['Free supplement', 'Choose any supplement for free'],
+    },
+    rewardVip: {
+      ar: ['باقة VIP', 'باقة صحية كاملة بقيمة 200 د.ت'],
+      fr: ['Pack VIP', 'Pack bien-être complet de 200 TND'],
+      en: ['VIP package', 'Full wellness package worth 200 TND'],
+    },
+  };
+
+  const BADGES = [
+    { id: 'first_login', emoji: '👋', ar: ['أول دخول', 'انضممت إلى شفاء'], fr: ['Première connexion', 'Rejoint Shifa'], en: ['First login', 'Joined Shifa'] },
+    { id: 'first_chat', emoji: '🤖', ar: ['مستكشف', 'أول محادثة مع شفاء'], fr: ['Explorateur IA', 'Premier chat avec Shifa'], en: ['AI explorer', 'First chat with Shifa'] },
+    { id: 'first_scan', emoji: '📸', ar: ['محلل الوجبات', 'حلّلت أول وجبة'], fr: ['Scanner de repas', 'Premier repas analysé'], en: ['Meal scanner', 'Scanned first meal'] },
+    { id: 'first_purchase', emoji: '🛒', ar: ['أول طلب', 'أول عملية شراء'], fr: ['Premier achat', 'Première commande'], en: ['Shifa shopper', 'First purchase'] },
+    { id: 'points_500', emoji: '⭐', ar: ['نجم صاعد', 'وصلت 500 نقطة'], fr: ['Étoile montante', '500 points atteints'], en: ['Rising star', 'Reached 500 points'] },
+    { id: 'points_1000', emoji: '🏆', ar: ['بطل الصحة', 'وصلت 1000 نقطة'], fr: ['Héros santé', '1000 points atteints'], en: ['Health hero', 'Reached 1000 points'] },
+    { id: 'points_2000', emoji: '🥇', ar: ['عضو ذهبي', 'وصلت 2000 نقطة'], fr: ['Membre or', '2000 points atteints'], en: ['Gold member', 'Reached 2000 points'] },
+    { id: 'points_5000', emoji: '💎', ar: ['نخبة بلاتينية', 'وصلت 5000 نقطة'], fr: ['Élite platine', '5000 points atteints'], en: ['Platinum elite', 'Reached 5000 points'] },
+  ];
 
   const earnedBadges = [
     'first_login',
@@ -83,67 +118,94 @@ export default function LoyaltyScreen() {
     points >= 5000 ? 'points_5000' : null,
   ].filter(Boolean);
 
+  /* Picks the right language column, falling back to English. */
+  const pickLang = (obj) => obj[language] || obj.en;
+
+  const rtlText = { textAlign: isRTL ? 'right' : 'left' };
+
   return (
     <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
 
       {/* Header */}
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Wellness Rewards</Text>
-        <Text style={styles.headerSub}>Earn points, unlock rewards</Text>
+        <Text style={styles.headerTitle}>{t('rewards.title')}</Text>
+        <Text style={styles.headerSub}>{t('rewards.subtitle')}</Text>
       </View>
 
       {/* Points card */}
       <View style={[styles.pointsCard, { backgroundColor: currentLevel.color }]}>
         <Text style={styles.levelEmoji}>{currentLevel.emoji}</Text>
-        <Text style={styles.levelName}>{currentLevel.name} Member</Text>
+        <Text style={styles.levelName}>{currentLevel.name}</Text>
         <Text style={styles.pointsValue}>{points}</Text>
-        <Text style={styles.pointsLabel}>total points</Text>
+        <Text style={styles.pointsLabel}>{t('rewards.totalPoints')}</Text>
+
         <View style={styles.progressBar}>
-          <View style={[styles.progressFill, { width: `${Math.min(progressPercent, 100)}%` }]} />
+          <View
+            style={[
+              styles.progressFill,
+              { width: `${Math.min(progressPercent, 100)}%` },
+            ]}
+          />
         </View>
-        {nextLevel && (
-          <Text style={styles.progressLabel}>
-            {nextLevel.min - points} points to {nextLevel.name}
-          </Text>
-        )}
-        {!nextLevel && (
-          <Text style={styles.progressLabel}>Maximum level reached! 💎</Text>
-        )}
+
+        <Text style={styles.progressLabel}>
+          {nextLevel
+            ? t('rewards.pointsTo', {
+                points: nextLevel.min - points,
+                level: nextLevel.name,
+              })
+            : t('rewards.maxLevel')}
+        </Text>
       </View>
 
       {/* How to earn */}
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>How to earn points</Text>
-        {[
-          { action: 'Complete your profile', pts: 50, emoji: '👤' },
-          { action: 'Chat with Ria', pts: 50, emoji: '🤖' },
-          { action: 'Scan a meal', pts: 50, emoji: '📸' },
-          { action: 'Buy any product', pts: 100, emoji: '🛒' },
-          { action: 'Daily app visit', pts: 10, emoji: '📅' },
-        ].map((item, i) => (
+        <Text style={[styles.sectionTitle, rtlText]}>
+          {t('rewards.howToEarn')}
+        </Text>
+        {EARN_ACTIONS.map((item, i) => (
           <View key={i} style={styles.earnRow}>
             <Text style={styles.earnEmoji}>{item.emoji}</Text>
-            <Text style={styles.earnAction}>{item.action}</Text>
-            <Text style={styles.earnPts}>+{item.pts} pts</Text>
+            <Text style={[styles.earnAction, rtlText]}>
+              {t(`rewards.${item.key}`)}
+            </Text>
+            <Text style={styles.earnPts}>
+              +{item.pts} {t('common.points')}
+            </Text>
           </View>
         ))}
       </View>
 
       {/* Rewards */}
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Available rewards</Text>
+        <Text style={[styles.sectionTitle, rtlText]}>
+          {t('rewards.availableRewards')}
+        </Text>
         {REWARDS.map((reward, i) => {
           const unlocked = points >= reward.points;
+          const [label, desc] = pickLang(REWARD_TEXT[reward.labelKey]);
           return (
-            <View key={i} style={[styles.rewardCard, unlocked && styles.rewardCardUnlocked]}>
+            <View
+              key={i}
+              style={[styles.rewardCard, unlocked && styles.rewardCardUnlocked]}
+            >
               <Text style={styles.rewardEmoji}>{reward.emoji}</Text>
               <View style={{ flex: 1 }}>
-                <Text style={styles.rewardLabel}>{reward.label}</Text>
-                <Text style={styles.rewardDesc}>{reward.desc}</Text>
+                <Text style={[styles.rewardLabel, rtlText]}>{label}</Text>
+                <Text style={[styles.rewardDesc, rtlText]}>{desc}</Text>
               </View>
-              <View style={[styles.rewardBadge, unlocked && styles.rewardBadgeUnlocked]}>
-                <Text style={[styles.rewardBadgeText, unlocked && styles.rewardBadgeTextUnlocked]}>
-                  {unlocked ? '✓ Unlocked' : `${reward.points} pts`}
+              <View
+                style={[styles.rewardBadge, unlocked && styles.rewardBadgeUnlocked]}
+              >
+                <Text
+                  style={[
+                    styles.rewardBadgeText,
+                    unlocked && styles.rewardBadgeTextUnlocked,
+                  ]}
+                >
+                  {unlocked
+                    ? t('rewards.unlocked')
+                    : `${reward.points} ${t('common.points')}`}
                 </Text>
               </View>
             </View>
@@ -153,19 +215,27 @@ export default function LoyaltyScreen() {
 
       {/* Badges */}
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Your badges</Text>
+        <Text style={[styles.sectionTitle, rtlText]}>
+          {t('rewards.yourBadges')}
+        </Text>
         <View style={styles.badgesGrid}>
           {BADGES.map(badge => {
             const earned = earnedBadges.includes(badge.id);
+            const [label, desc] = pickLang(badge);
             return (
-              <View key={badge.id} style={[styles.badgeCard, !earned && styles.badgeCardLocked]}>
+              <View
+                key={badge.id}
+                style={[styles.badgeCard, !earned && styles.badgeCardLocked]}
+              >
                 <Text style={[styles.badgeEmoji, !earned && { opacity: 0.3 }]}>
                   {badge.emoji}
                 </Text>
-                <Text style={[styles.badgeLabel, !earned && styles.badgeLabelLocked]}>
-                  {badge.label}
+                <Text
+                  style={[styles.badgeLabel, !earned && styles.badgeLabelLocked]}
+                >
+                  {label}
                 </Text>
-                <Text style={styles.badgeDesc}>{badge.desc}</Text>
+                <Text style={styles.badgeDesc}>{desc}</Text>
               </View>
             );
           })}
@@ -185,12 +255,12 @@ const styles = StyleSheet.create({
   headerSub: { fontSize: 14, color: '#888', marginTop: 4 },
   pointsCard: { margin: 16, borderRadius: 20, padding: 24, alignItems: 'center' },
   levelEmoji: { fontSize: 40, marginBottom: 8 },
-  levelName: { fontSize: 14, color: 'rgba(255,255,255,0.8)', marginBottom: 8 },
+  levelName: { fontSize: 14, color: 'rgba(255,255,255,0.85)', marginBottom: 8 },
   pointsValue: { fontSize: 56, fontWeight: '700', color: '#fff' },
-  pointsLabel: { fontSize: 14, color: 'rgba(255,255,255,0.8)', marginBottom: 16 },
+  pointsLabel: { fontSize: 14, color: 'rgba(255,255,255,0.85)', marginBottom: 16 },
   progressBar: { width: '100%', height: 6, backgroundColor: 'rgba(255,255,255,0.3)', borderRadius: 3, marginBottom: 8 },
   progressFill: { height: 6, backgroundColor: '#fff', borderRadius: 3 },
-  progressLabel: { fontSize: 12, color: 'rgba(255,255,255,0.9)' },
+  progressLabel: { fontSize: 12, color: 'rgba(255,255,255,0.9)', textAlign: 'center' },
   section: { backgroundColor: '#fff', margin: 16, marginTop: 0, marginBottom: 12, borderRadius: 16, padding: 16 },
   sectionTitle: { fontSize: 16, fontWeight: '700', color: '#1a1a1a', marginBottom: 16 },
   earnRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderBottomWidth: 0.5, borderBottomColor: '#f0f0f0' },

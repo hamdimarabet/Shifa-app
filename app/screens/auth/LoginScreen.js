@@ -7,30 +7,23 @@ import {
 } from 'react-native';
 import { supabase } from '../../lib/supabase';
 import { useLanguage } from '../../context/LanguageContext';
+import { LANGUAGES } from '../../lib/i18n';
 
-export default function SignupScreen({ navigation }) {
+export default function LoginScreen({ navigation }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [confirm, setConfirm] = useState('');
   const [loading, setLoading] = useState(false);
-  const { t, isRTL } = useLanguage();
+  const { t, isRTL, language, setLanguage } = useLanguage();
 
-  const handleSignup = async () => {
-    if (!email || !password || !confirm) return;
-
-    if (password !== confirm) {
-      Alert.alert(t('common.error'), t('auth.passwordsMismatch'));
-      return;
-    }
-
+  const handleLogin = async () => {
+    if (!email || !password) return;
     setLoading(true);
-    const { error } = await supabase.auth.signUp({ email, password });
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
     setLoading(false);
-
     if (error) {
-      Alert.alert(t('auth.signupFailed'), error.message);
+      Alert.alert(t('auth.loginFailed'), error.message);
     } else {
-      navigation.navigate('Name');
+      navigation.navigate('MainApp');
     }
   };
 
@@ -42,13 +35,25 @@ export default function SignupScreen({ navigation }) {
         style={styles.container}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-          <Text style={styles.backButtonText}>{isRTL ? '→' : '←'}</Text>
-        </TouchableOpacity>
+        <View style={styles.langRow}>
+          {LANGUAGES.map(lang => (
+            <TouchableOpacity
+              key={lang.id}
+              style={[styles.langBtn, language === lang.id && styles.langBtnActive]}
+              onPress={() => setLanguage(lang.id)}
+            >
+              <Text
+                style={[styles.langText, language === lang.id && styles.langTextActive]}
+              >
+                {lang.label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
 
         <Text style={styles.logo}>Ø Shifa</Text>
-        <Text style={styles.title}>{t('auth.createAccount')}</Text>
-        <Text style={styles.subtitle}>{t('auth.signupSubtitle')}</Text>
+        <Text style={styles.title}>{t('auth.welcomeBack')}</Text>
+        <Text style={styles.subtitle}>{t('auth.signInSubtitle')}</Text>
 
         <TextInput
           style={[styles.input, rtlText]}
@@ -67,40 +72,28 @@ export default function SignupScreen({ navigation }) {
           value={password}
           onChangeText={setPassword}
           secureTextEntry
-          returnKeyType="next"
-        />
-        <TextInput
-          style={[styles.input, rtlText]}
-          placeholder={t('auth.confirmPassword')}
-          placeholderTextColor="#ccc"
-          value={confirm}
-          onChangeText={setConfirm}
-          secureTextEntry
           returnKeyType="done"
-          onSubmitEditing={handleSignup}
+          onSubmitEditing={handleLogin}
         />
 
         <TouchableOpacity
-          style={[
-            styles.button,
-            (!email || !password || !confirm) && styles.buttonDisabled,
-          ]}
-          onPress={handleSignup}
-          disabled={loading || !email || !password || !confirm}
+          style={[styles.button, (!email || !password) && styles.buttonDisabled]}
+          onPress={handleLogin}
+          disabled={loading || !email || !password}
         >
           {loading
             ? <ActivityIndicator color="#fff" />
-            : <Text style={styles.buttonText}>{t('auth.createAccount')}</Text>
+            : <Text style={styles.buttonText}>{t('auth.signIn')}</Text>
           }
         </TouchableOpacity>
 
         <TouchableOpacity
           style={styles.linkBtn}
-          onPress={() => navigation.navigate('Login')}
+          onPress={() => navigation.navigate('Signup')}
         >
           <Text style={styles.linkText}>
-            {t('auth.hasAccount')}{' '}
-            <Text style={styles.linkBold}>{t('auth.signIn')}</Text>
+            {t('auth.noAccount')}{' '}
+            <Text style={styles.linkBold}>{t('auth.signup')}</Text>
           </Text>
         </TouchableOpacity>
       </KeyboardAvoidingView>
@@ -110,8 +103,11 @@ export default function SignupScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#fff', paddingHorizontal: 28, paddingTop: 70, paddingBottom: 48 },
-  backButton: { marginBottom: 16 },
-  backButtonText: { fontSize: 24, color: '#1D9E75' },
+  langRow: { flexDirection: 'row', gap: 6, justifyContent: 'center', marginBottom: 24 },
+  langBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, borderWidth: 1, borderColor: '#eee' },
+  langBtnActive: { backgroundColor: '#1D9E75', borderColor: '#1D9E75' },
+  langText: { fontSize: 12, color: '#888', fontWeight: '500' },
+  langTextActive: { color: '#fff', fontWeight: '700' },
   logo: { fontSize: 28, fontWeight: '700', color: '#1D9E75', textAlign: 'center', marginBottom: 32 },
   title: { fontSize: 28, fontWeight: '700', color: '#1a1a1a', textAlign: 'center', marginBottom: 8 },
   subtitle: { fontSize: 15, color: '#888', textAlign: 'center', marginBottom: 36 },

@@ -13,6 +13,8 @@ import {
 
 import { supabase } from '../../lib/supabase';
 import { useLanguage } from '../../context/LanguageContext';
+import MediaCarousel from '../../components/MediaCarousel';
+import DailyQuiz from '../../components/DailyQuiz';
 
 
 const API_URL = (
@@ -1182,7 +1184,8 @@ export default function HomeScreen({
         
 
         {/* CHECK-IN BUTTON */}
-
+        <MediaCarousel />
+        <DailyQuiz />
         <TouchableOpacity
           style={styles.checkInCard}
           onPress={() =>
