@@ -4,8 +4,8 @@ import SignupScreen from '../screens/auth/SignupScreen';
 import NameScreen from '../screens/onboarding/NameScreen';
 import HeightScreen from '../screens/onboarding/HeightScreen';
 import WeightScreen from '../screens/onboarding/WeightScreen';
+import TargetWeightScreen from '../screens/onboarding/TargetWeightScreen';
 import SexScreen from '../screens/onboarding/SexScreen';
-import ActivityScreen from '../screens/onboarding/ActivityScreen';
 import GoalsScreen from '../screens/onboarding/GoalsScreen';
 import MedicalConditionsScreen from '../screens/onboarding/MedicalConditionsScreen';
 import ChatScreen from '../screens/chat/ChatScreen';
@@ -30,8 +30,8 @@ export default function OnboardingNavigator() {
       <Stack.Screen name="Name" component={NameScreen} />
       <Stack.Screen name="Height" component={HeightScreen} />
       <Stack.Screen name="Weight" component={WeightScreen} />
+      <Stack.Screen name="TargetWeight" component={TargetWeightScreen} />
       <Stack.Screen name="Sex" component={SexScreen} />
-      <Stack.Screen name="Activity" component={ActivityScreen} />
       <Stack.Screen name="Goals" component={GoalsScreen} />
       <Stack.Screen name="MedicalConditions" component={MedicalConditionsScreen} />
       <Stack.Screen name="MainApp" component={TabNavigator} />

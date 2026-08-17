@@ -1,12 +1,16 @@
 import { useState } from 'react';
 import {
-  View, Text, ScrollView, TextInput,
-  TouchableOpacity, StyleSheet, Alert, ActivityIndicator
+  View, Text, ScrollView, TextInput, Image,
+  TouchableOpacity, StyleSheet, Alert, ActivityIndicator,
+  KeyboardAvoidingView, Platform
 } from 'react-native';
 import { supabase } from '../../lib/supabase';
+import { useLanguage } from '../../context/LanguageContext';
 
 export default function OrderFormScreen({ route, navigation }) {
   const { cart, total } = route.params;
+  const { t, isRTL } = useLanguage();
+
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState({
     name: '',
@@ -18,9 +22,13 @@ export default function OrderFormScreen({ route, navigation }) {
 
   const update = (key, value) => setForm(prev => ({ ...prev, [key]: value }));
 
+  const currencyOf = (item) => item?.currency || 'TND';
+  const totalLabel = `${total.toFixed(2)} TND`;
+  const pointsToAdd = cart.reduce((sum, i) => sum + i.qty * 100, 0);
+
   const handleOrder = async () => {
     if (!form.name || !form.phone || !form.address || !form.city) {
-      Alert.alert('Missing info', 'Please fill in all required fields.');
+      Alert.alert(t('common.error'), t('order.fillRequired'));
       return;
     }
 
@@ -44,12 +52,11 @@ export default function OrderFormScreen({ route, navigation }) {
       });
 
     if (error) {
-      Alert.alert('Error', 'Could not place order. Please try again.');
+      Alert.alert(t('common.error'), t('common.tryAgain'));
       setLoading(false);
       return;
     }
 
-    const pointsToAdd = cart.reduce((sum, i) => sum + i.qty * 100, 0);
     const { data: loyalty } = await supabase
       .from('loyalty')
       .select('points')
@@ -64,19 +71,32 @@ export default function OrderFormScreen({ route, navigation }) {
     setLoading(false);
 
     Alert.alert(
-      '🎉 Order Placed!',
-      `Thank you ${form.name}! Your order of $${total.toFixed(2)} will be delivered to ${form.city}.\n\nPayment: Cash on Delivery\n\nYou earned ${pointsToAdd} points!`,
-      [{ text: 'Great!', onPress: () => navigation.navigate('MainApp') }]
+      `🎉 ${t('order.orderPlaced')}`,
+      `${t('order.orderThanks', {
+        name: form.name,
+        total: totalLabel,
+        city: form.city,
+      })}\n\n${t('order.cod')}\n\n${t('order.orderPointsLine', {
+        points: pointsToAdd,
+      })}`,
+      [{ text: t('order.great'), onPress: () => navigation.navigate('MainApp') }]
     );
   };
 
+  const rtlText = { textAlign: isRTL ? 'right' : 'left' };
+
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
       <View style={styles.header}>
         <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Text style={styles.backBtn}>← Back</Text>
+          <Text style={styles.backBtn}>
+            {isRTL ? '→' : '←'} {t('common.back')}
+          </Text>
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Checkout</Text>
+        <Text style={styles.headerTitle}>{t('order.title')}</Text>
         <View style={{ width: 50 }} />
       </View>
 
@@ -87,33 +107,47 @@ export default function OrderFormScreen({ route, navigation }) {
       >
         {/* Order summary */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Order Summary</Text>
+          <Text style={[styles.sectionTitle, rtlText]}>
+            {t('order.orderSummary')}
+          </Text>
+
           {cart.map((item, i) => (
             <View key={i} style={styles.orderItem}>
-              <Text style={styles.orderItemEmoji}>{item.image_emoji}</Text>
+              {item.image_url ? (
+                <Image source={{ uri: item.image_url }} style={styles.orderItemImage} />
+              ) : (
+                <Text style={styles.orderItemEmoji}>{item.image_emoji || '🌿'}</Text>
+              )}
               <View style={{ flex: 1 }}>
-                <Text style={styles.orderItemName}>{item.name}</Text>
-                <Text style={styles.orderItemQty}>Qty: {item.qty}</Text>
+                <Text style={styles.orderItemName} numberOfLines={1}>
+                  {item.name}
+                </Text>
+                <Text style={styles.orderItemQty}>
+                  {t('order.qty')}: {item.qty}
+                </Text>
               </View>
               <Text style={styles.orderItemPrice}>
-                ${(item.price * item.qty).toFixed(2)}
+                {(item.price * item.qty).toFixed(2)} {currencyOf(item)}
               </Text>
             </View>
           ))}
+
           <View style={styles.totalRow}>
-            <Text style={styles.totalLabel}>Total</Text>
-            <Text style={styles.totalValue}>${total.toFixed(2)}</Text>
+            <Text style={styles.totalLabel}>{t('store.total')}</Text>
+            <Text style={styles.totalValue}>{totalLabel}</Text>
           </View>
         </View>
 
         {/* Payment method */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Payment Method</Text>
+          <Text style={[styles.sectionTitle, rtlText]}>
+            {t('order.paymentMethod')}
+          </Text>
           <View style={styles.codBadge}>
             <Text style={styles.codEmoji}>💵</Text>
-            <View>
-              <Text style={styles.codTitle}>Cash on Delivery</Text>
-              <Text style={styles.codDesc}>Pay when your order arrives</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.codTitle}>{t('order.cod')}</Text>
+              <Text style={styles.codDesc}>{t('order.codDesc')}</Text>
             </View>
             <Text style={styles.codCheck}>✓</Text>
           </View>
@@ -121,20 +155,22 @@ export default function OrderFormScreen({ route, navigation }) {
 
         {/* Delivery info */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Delivery Information</Text>
+          <Text style={[styles.sectionTitle, rtlText]}>
+            {t('order.deliveryInfo')}
+          </Text>
 
-          <Text style={styles.inputLabel}>Full Name *</Text>
+          <Text style={[styles.inputLabel, rtlText]}>{t('order.fullName')} *</Text>
           <TextInput
-            style={styles.input}
-            placeholder="Your full name"
+            style={[styles.input, rtlText]}
+            placeholder={t('order.namePlaceholder')}
             placeholderTextColor="#ccc"
             value={form.name}
             onChangeText={v => update('name', v)}
           />
 
-          <Text style={styles.inputLabel}>Phone Number *</Text>
+          <Text style={[styles.inputLabel, rtlText]}>{t('order.phone')} *</Text>
           <TextInput
-            style={styles.input}
+            style={[styles.input, rtlText]}
             placeholder="+216 XX XXX XXX"
             placeholderTextColor="#ccc"
             value={form.phone}
@@ -142,19 +178,19 @@ export default function OrderFormScreen({ route, navigation }) {
             keyboardType="phone-pad"
           />
 
-          <Text style={styles.inputLabel}>City *</Text>
+          <Text style={[styles.inputLabel, rtlText]}>{t('order.city')} *</Text>
           <TextInput
-            style={styles.input}
-            placeholder="Your city"
+            style={[styles.input, rtlText]}
+            placeholder={t('order.cityPlaceholder')}
             placeholderTextColor="#ccc"
             value={form.city}
             onChangeText={v => update('city', v)}
           />
 
-          <Text style={styles.inputLabel}>Delivery Address *</Text>
+          <Text style={[styles.inputLabel, rtlText]}>{t('order.address')} *</Text>
           <TextInput
-            style={[styles.input, styles.inputMultiline]}
-            placeholder="Street, building, apartment..."
+            style={[styles.input, styles.inputMultiline, rtlText]}
+            placeholder={t('order.addressPlaceholder')}
             placeholderTextColor="#ccc"
             value={form.address}
             onChangeText={v => update('address', v)}
@@ -163,10 +199,10 @@ export default function OrderFormScreen({ route, navigation }) {
             textAlignVertical="top"
           />
 
-          <Text style={styles.inputLabel}>Order Notes (optional)</Text>
+          <Text style={[styles.inputLabel, rtlText]}>{t('order.notes')}</Text>
           <TextInput
-            style={[styles.input, styles.inputMultiline]}
-            placeholder="Any special instructions..."
+            style={[styles.input, styles.inputMultiline, rtlText]}
+            placeholder={t('order.notesPlaceholder')}
             placeholderTextColor="#ccc"
             value={form.notes}
             onChangeText={v => update('notes', v)}
@@ -179,11 +215,11 @@ export default function OrderFormScreen({ route, navigation }) {
         {/* Points info */}
         <View style={styles.pointsCard}>
           <Text style={styles.pointsCardText}>
-            ⭐ You'll earn {cart.reduce((s, i) => s + i.qty * 100, 0)} points with this order!
+            ⭐ {t('store.willEarn', { value: pointsToAdd })}
           </Text>
         </View>
 
-        {/* Place order button */}
+        {/* Place order */}
         <TouchableOpacity
           style={[styles.orderBtn, loading && styles.orderBtnDisabled]}
           onPress={handleOrder}
@@ -191,15 +227,17 @@ export default function OrderFormScreen({ route, navigation }) {
         >
           {loading
             ? <ActivityIndicator color="#fff" />
-            : <Text style={styles.orderBtnText}>
-                Place Order — ${total.toFixed(2)} COD
+            : (
+              <Text style={styles.orderBtnText}>
+                {t('order.placeOrderAmount', { total: totalLabel })}
               </Text>
+            )
           }
         </TouchableOpacity>
 
         <View style={{ height: 20 }} />
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -212,7 +250,8 @@ const styles = StyleSheet.create({
   section: { backgroundColor: '#fff', borderRadius: 16, padding: 16 },
   sectionTitle: { fontSize: 16, fontWeight: '700', color: '#1a1a1a', marginBottom: 14 },
   orderItem: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderBottomWidth: 0.5, borderBottomColor: '#f0f0f0' },
-  orderItemEmoji: { fontSize: 24 },
+  orderItemEmoji: { fontSize: 24, width: 40, textAlign: 'center' },
+  orderItemImage: { width: 40, height: 40, borderRadius: 8 },
   orderItemName: { fontSize: 14, fontWeight: '600', color: '#1a1a1a' },
   orderItemQty: { fontSize: 12, color: '#888', marginTop: 2 },
   orderItemPrice: { fontSize: 14, fontWeight: '700', color: '#1D9E75' },
@@ -223,12 +262,12 @@ const styles = StyleSheet.create({
   codEmoji: { fontSize: 28 },
   codTitle: { fontSize: 14, fontWeight: '600', color: '#1a1a1a' },
   codDesc: { fontSize: 12, color: '#888', marginTop: 2 },
-  codCheck: { marginLeft: 'auto', fontSize: 18, color: '#1D9E75', fontWeight: '700' },
+  codCheck: { fontSize: 18, color: '#1D9E75', fontWeight: '700' },
   inputLabel: { fontSize: 13, fontWeight: '600', color: '#888', marginBottom: 6, marginTop: 12 },
   input: { borderWidth: 1, borderColor: '#eee', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12, fontSize: 15, color: '#1a1a1a' },
   inputMultiline: { height: 80, paddingTop: 12 },
   pointsCard: { backgroundColor: '#FFF9E6', borderRadius: 12, padding: 14, alignItems: 'center' },
-  pointsCardText: { fontSize: 14, color: '#F59E0B', fontWeight: '600' },
+  pointsCardText: { fontSize: 14, color: '#F59E0B', fontWeight: '600', textAlign: 'center' },
   orderBtn: { backgroundColor: '#1D9E75', paddingVertical: 18, borderRadius: 14, alignItems: 'center' },
   orderBtnDisabled: { backgroundColor: '#ccc' },
   orderBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },

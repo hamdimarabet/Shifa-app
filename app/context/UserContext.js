@@ -10,10 +10,11 @@ export function UserProvider({ children }) {
     heightUnit: 'cm',
     weight: '',
     weightUnit: 'kg',
+    targetWeight: '',
     sex: '',
-    activityLevel: '',
     goals: [],
     medical_conditions: [],
+    language: 'ar',
   });
 
   const updateUser = (newData) => {

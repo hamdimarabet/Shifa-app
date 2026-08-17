@@ -1,43 +1,60 @@
 import { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useUser } from '../../context/UserContext';
+import { useLanguage } from '../../context/LanguageContext';
 
 export default function SexScreen({ navigation }) {
   const [selected, setSelected] = useState('');
   const { updateUser } = useUser();
+  const { t, isRTL } = useLanguage();
+
+  const handleNext = () => {
+    if (!selected) return;
+    updateUser({ sex: selected });
+    navigation.navigate('Goals');
+  };
 
   return (
     <View style={styles.container}>
+      <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
+        <Text style={styles.backButtonText}>{isRTL ? '→' : '←'}</Text>
+      </TouchableOpacity>
+
       <View style={styles.progressBar}>
-        <View style={[styles.progress, { width: '57%' }]} />
+        <View style={[styles.progress, { width: '70%' }]} />
       </View>
-      <Text style={styles.title}>What's your biological sex?</Text>
-      <Text style={styles.subtitle}>We support all forms of gender expression. We need this to calculate your body metrics.</Text>
+
+      <Text style={styles.title}>{t('onboarding.sexTitle')}</Text>
+      <Text style={styles.subtitle}>{t('onboarding.sexSubtitle')}</Text>
+
       <View style={styles.optionsRow}>
         <TouchableOpacity
           style={[styles.option, selected === 'Male' && styles.optionActive]}
           onPress={() => setSelected('Male')}
         >
           <Text style={styles.optionIcon}>♂</Text>
-          <Text style={[styles.optionText, selected === 'Male' && styles.optionTextActive]}>Male</Text>
+          <Text style={[styles.optionText, selected === 'Male' && styles.optionTextActive]}>
+            {t('onboarding.male')}
+          </Text>
         </TouchableOpacity>
+
         <TouchableOpacity
           style={[styles.option, selected === 'Female' && styles.optionActive]}
           onPress={() => setSelected('Female')}
         >
           <Text style={styles.optionIcon}>♀</Text>
-          <Text style={[styles.optionText, selected === 'Female' && styles.optionTextActive]}>Female</Text>
+          <Text style={[styles.optionText, selected === 'Female' && styles.optionTextActive]}>
+            {t('onboarding.female')}
+          </Text>
         </TouchableOpacity>
       </View>
+
       <TouchableOpacity
         style={[styles.button, !selected && styles.buttonDisabled]}
-        onPress={() => {
-            if (!selected) return;
-            updateUser({ sex: selected });
-            navigation.navigate('Activity');
-          }}
+        onPress={handleNext}
+        disabled={!selected}
       >
-        <Text style={styles.buttonText}>Next</Text>
+        <Text style={styles.buttonText}>{t('common.next')}</Text>
       </TouchableOpacity>
     </View>
   );
@@ -45,6 +62,8 @@ export default function SexScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#fff', paddingHorizontal: 28, paddingTop: 60, paddingBottom: 48 },
+  backButton: { marginBottom: 8 },
+  backButtonText: { fontSize: 24, color: '#1D9E75' },
   progressBar: { height: 4, backgroundColor: '#eee', borderRadius: 2, marginBottom: 48 },
   progress: { height: 4, backgroundColor: '#1D9E75', borderRadius: 2 },
   title: { fontSize: 26, fontWeight: '700', color: '#1a1a1a', marginBottom: 12, textAlign: 'center' },

@@ -5,11 +5,13 @@ import {
   TouchableWithoutFeedback, Keyboard
 } from 'react-native';
 import { useUser } from '../../context/UserContext';
+import { useLanguage } from '../../context/LanguageContext';
 
 export default function HeightScreen({ navigation }) {
   const [height, setHeight] = useState('');
   const [unit, setUnit] = useState('cm');
   const { updateUser } = useUser();
+  const { t, isRTL } = useLanguage();
 
   const handleNext = () => {
     if (!height) return;
@@ -17,21 +19,29 @@ export default function HeightScreen({ navigation }) {
     navigation.navigate('Weight');
   };
 
+  const rtlText = { textAlign: isRTL ? 'right' : 'left' };
+
   return (
     <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
       <KeyboardAvoidingView
         style={styles.container}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
+        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
+          <Text style={styles.backButtonText}>{isRTL ? '→' : '←'}</Text>
+        </TouchableOpacity>
+
         <View style={styles.progressBar}>
           <View style={[styles.progress, { width: '28%' }]} />
         </View>
-        <Text style={styles.title}>How tall are you?</Text>
-        <Text style={styles.subtitle}>Your height will help us calculate important body stats.</Text>
+
+        <Text style={styles.title}>{t('onboarding.heightTitle')}</Text>
+        <Text style={styles.subtitle}>{t('onboarding.heightSubtitle')}</Text>
+
         <View style={styles.inputRow}>
           <TextInput
-            style={styles.input}
-            placeholder="Enter your height"
+            style={[styles.input, rtlText]}
+            placeholder={t('onboarding.heightPlaceholder')}
             placeholderTextColor="#ccc"
             value={height}
             onChangeText={setHeight}
@@ -45,22 +55,29 @@ export default function HeightScreen({ navigation }) {
               style={[styles.unitBtn, unit === 'ft' && styles.unitBtnActive]}
               onPress={() => setUnit('ft')}
             >
-              <Text style={[styles.unitText, unit === 'ft' && styles.unitTextActive]}>Ft/In</Text>
+              <Text style={[styles.unitText, unit === 'ft' && styles.unitTextActive]}>
+                Ft/In
+              </Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.unitBtn, unit === 'cm' && styles.unitBtnActive]}
               onPress={() => setUnit('cm')}
             >
-              <Text style={[styles.unitText, unit === 'cm' && styles.unitTextActive]}>Cm</Text>
+              <Text style={[styles.unitText, unit === 'cm' && styles.unitTextActive]}>
+                {t('common.cm')}
+              </Text>
             </TouchableOpacity>
           </View>
         </View>
-        <Text style={styles.hint}>Don't worry if you don't know it precisely — you can change this later.</Text>
+
+        <Text style={styles.hint}>{t('onboarding.heightHint')}</Text>
+
         <TouchableOpacity
           style={[styles.button, !height && styles.buttonDisabled]}
           onPress={handleNext}
+          disabled={!height}
         >
-          <Text style={styles.buttonText}>Next</Text>
+          <Text style={styles.buttonText}>{t('common.next')}</Text>
         </TouchableOpacity>
       </KeyboardAvoidingView>
     </TouchableWithoutFeedback>
@@ -69,6 +86,8 @@ export default function HeightScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#fff', paddingHorizontal: 28, paddingTop: 60, paddingBottom: 48 },
+  backButton: { marginBottom: 8 },
+  backButtonText: { fontSize: 24, color: '#1D9E75' },
   progressBar: { height: 4, backgroundColor: '#eee', borderRadius: 2, marginBottom: 48 },
   progress: { height: 4, backgroundColor: '#1D9E75', borderRadius: 2 },
   title: { fontSize: 26, fontWeight: '700', color: '#1a1a1a', marginBottom: 12, textAlign: 'center' },

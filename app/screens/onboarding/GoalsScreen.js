@@ -1,31 +1,24 @@
 import { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useUser } from '../../context/UserContext';
+import { useLanguage } from '../../context/LanguageContext';
 
-const GOALS = [
-  {
-    id: 'weight_loss',
-    label: 'Weight Loss',
-    emoji: '🔥',
-    desc: 'Lose weight and burn fat'
-  },
-  {
-    id: 'muscle_gain',
-    label: 'Muscle Gain',
-    emoji: '💪',
-    desc: 'Build muscle and strength'
-  },
-  {
-    id: 'general_wellness',
-    label: 'General Wellness',
-    emoji: '🌿',
-    desc: 'Stay healthy and balanced'
-  },
-];
+/*
+ * The id values must stay exactly as the backend expects:
+ * weight_loss, muscle_gain, general_wellness.
+ * Only the visible label is translated.
+ */
+const GOAL_IDS = ['weight_loss', 'muscle_gain', 'general_wellness'];
+const GOAL_EMOJI = {
+  weight_loss: '🔥',
+  muscle_gain: '💪',
+  general_wellness: '🌿',
+};
 
 export default function GoalsScreen({ navigation }) {
   const [selected, setSelected] = useState('');
   const { updateUser } = useUser();
+  const { t, isRTL } = useLanguage();
 
   const handleNext = () => {
     if (!selected) return;
@@ -33,28 +26,43 @@ export default function GoalsScreen({ navigation }) {
     navigation.navigate('MedicalConditions');
   };
 
+  const rtlText = { textAlign: isRTL ? 'right' : 'left' };
+
   return (
     <View style={styles.container}>
+      <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
+        <Text style={styles.backButtonText}>{isRTL ? '→' : '←'}</Text>
+      </TouchableOpacity>
+
       <View style={styles.progressBar}>
         <View style={[styles.progress, { width: '85%' }]} />
       </View>
-      <Text style={styles.title}>What is your goal?</Text>
-      <Text style={styles.subtitle}>Select one goal to personalize your experience.</Text>
 
-      {GOALS.map(goal => (
+      <Text style={styles.title}>{t('onboarding.goalsTitle')}</Text>
+      <Text style={styles.subtitle}>{t('onboarding.goalsSubtitle')}</Text>
+
+      {GOAL_IDS.map(id => (
         <TouchableOpacity
-          key={goal.id}
-          style={[styles.option, selected === goal.id && styles.optionActive]}
-          onPress={() => setSelected(goal.id)}
+          key={id}
+          style={[styles.option, selected === id && styles.optionActive]}
+          onPress={() => setSelected(id)}
         >
-          <Text style={styles.optionEmoji}>{goal.emoji}</Text>
+          <Text style={styles.optionEmoji}>{GOAL_EMOJI[id]}</Text>
           <View style={{ flex: 1 }}>
-            <Text style={[styles.optionLabel, selected === goal.id && styles.optionLabelActive]}>
-              {goal.label}
+            <Text
+              style={[
+                styles.optionLabel,
+                rtlText,
+                selected === id && styles.optionLabelActive,
+              ]}
+            >
+              {t(`goals.${id}`)}
             </Text>
-            <Text style={styles.optionDesc}>{goal.desc}</Text>
+            <Text style={[styles.optionDesc, rtlText]}>
+              {t(`goals.${id}Desc`)}
+            </Text>
           </View>
-          <View style={[styles.radio, selected === goal.id && styles.radioActive]} />
+          <View style={[styles.radio, selected === id && styles.radioActive]} />
         </TouchableOpacity>
       ))}
 
@@ -63,7 +71,7 @@ export default function GoalsScreen({ navigation }) {
         onPress={handleNext}
         disabled={!selected}
       >
-        <Text style={styles.buttonText}>Next</Text>
+        <Text style={styles.buttonText}>{t('common.next')}</Text>
       </TouchableOpacity>
     </View>
   );
@@ -71,6 +79,8 @@ export default function GoalsScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#fff', paddingHorizontal: 28, paddingTop: 60, paddingBottom: 48 },
+  backButton: { marginBottom: 8 },
+  backButtonText: { fontSize: 24, color: '#1D9E75' },
   progressBar: { height: 4, backgroundColor: '#eee', borderRadius: 2, marginBottom: 48 },
   progress: { height: 4, backgroundColor: '#1D9E75', borderRadius: 2 },
   title: { fontSize: 26, fontWeight: '700', color: '#1a1a1a', marginBottom: 12, textAlign: 'center' },

@@ -1,215 +1,426 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
-  View, Text, ScrollView, TouchableOpacity,
-  StyleSheet, ActivityIndicator, TextInput,
-  Alert, Modal
+  ActivityIndicator,
+  Alert,
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { supabase } from '../../lib/supabase';
+import { useLanguage } from '../../context/LanguageContext';
+import { LANGUAGES } from '../../lib/i18n';
+
+const GREEN = '#00A77B';
+const GREEN_LIGHT = '#E1F5EE';
+
+/* Backend values — never translated, only their labels are. */
+const GOAL_IDS = ['weight_loss', 'muscle_gain', 'general_wellness'];
+const GOAL_EMOJI = { weight_loss: '🔥', muscle_gain: '💪', general_wellness: '🌿' };
+
+const CONDITION_IDS = ['pregnancy', 'breastfeeding', 'hypertension', 'diabetes'];
+const CONDITION_EMOJI = {
+  pregnancy: '🤰',
+  breastfeeding: '🤱',
+  hypertension: '❤️',
+  diabetes: '🩸',
+};
+
+function normalizeGoals(goals) {
+  if (Array.isArray(goals)) return goals.filter(Boolean);
+  if (goals) return [goals];
+  return [];
+}
+
+function clampPercent(value) {
+  return Math.max(0, Math.min(Number(value) || 0, 100));
+}
 
 export default function ProfileScreen({ navigation }) {
+  const { t, isRTL, language, setLanguage } = useLanguage();
+
   const [profile, setProfile] = useState(null);
   const [loyalty, setLoyalty] = useState(null);
+  const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [editData, setEditData] = useState({});
+  const [form, setForm] = useState({});
 
   useEffect(() => {
-    fetchData();
+    fetchProfile();
   }, []);
 
-  const fetchData = async () => {
-    const { data: { user } } = await supabase.auth.getUser();
+  const fetchProfile = async () => {
+    try {
+      setLoading(true);
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
 
-    const { data: profileData } = await supabase
-      .from('user_profiles')
-      .select('*')
-      .eq('id', user.id)
-      .single();
+      setEmail(user.email || '');
 
-    const { data: loyaltyData } = await supabase
-      .from('loyalty')
-      .select('*')
-      .eq('id', user.id)
-      .single();
+      const [{ data: profileData }, { data: loyaltyData }] = await Promise.all([
+        supabase.from('user_profiles').select('*').eq('id', user.id).single(),
+        supabase.from('loyalty').select('*').eq('id', user.id).single(),
+      ]);
 
-    setProfile(profileData);
-    setLoyalty(loyaltyData);
-    setEditData(profileData || {});
-    setLoading(false);
-  };
-
-  const saveProfile = async () => {
-    const { data: { user } } = await supabase.auth.getUser();
-    const { error } = await supabase
-      .from('user_profiles')
-      .update({
-        name: editData.name,
-        age: parseInt(editData.age) || null,
-        height: parseFloat(editData.height),
-        weight: parseFloat(editData.weight),
-        sex: editData.sex,
-        activity_level: editData.activity_level,
-        goals: Array.isArray(editData.goals) ? editData.goals : [editData.goals],
-        medical_conditions: editData.medical_conditions || [],
-      })
-      .eq('id', user.id);
-
-    if (!error) {
-      setProfile({ ...profile, ...editData });
-      setEditing(false);
-      Alert.alert('✅ Saved', 'Your profile has been updated!');
+      setProfile(profileData);
+      setLoyalty(loyaltyData);
+    } catch (error) {
+      console.log('PROFILE FETCH ERROR:', error);
+    } finally {
+      setLoading(false);
     }
   };
 
-  const handleLogout = async () => {
-    Alert.alert(
-      'Logout',
-      'Are you sure you want to logout?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Logout',
-          style: 'destructive',
-          onPress: async () => {
-            await supabase.auth.signOut();
-            navigation.navigate('Login');
-          }
-        }
-      ]
-    );
+  const openEditor = () => {
+    setForm({
+      name: profile?.name || '',
+      age: profile?.age ? String(profile.age) : '',
+      height: profile?.height ? String(profile.height) : '',
+      weight: profile?.weight ? String(profile.weight) : '',
+      target_weight: profile?.target_weight ? String(profile.target_weight) : '',
+      sex: profile?.sex || '',
+      goals: normalizeGoals(profile?.goals),
+      medical_conditions: profile?.medical_conditions || [],
+      language: profile?.language || language || 'ar',
+    });
+    setEditing(true);
+  };
+
+  const saveProfile = async () => {
+    setSaving(true);
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+
+      /*
+       * starting_weight is deliberately excluded.
+       * It is written once at sign-up and must never change,
+       * otherwise weight-goal progress would reset.
+       */
+      const updates = {
+        name: form.name || null,
+        age: form.age ? parseInt(form.age, 10) : null,
+        height: form.height ? parseFloat(form.height) : null,
+        weight: form.weight ? parseFloat(form.weight) : null,
+        target_weight: form.target_weight ? parseFloat(form.target_weight) : null,
+        sex: form.sex || null,
+        goals: form.goals || [],
+        medical_conditions: form.medical_conditions || [],
+        language: form.language || 'ar',
+      };
+
+      const { error } = await supabase
+        .from('user_profiles')
+        .update(updates)
+        .eq('id', user.id);
+
+      if (error) {
+        Alert.alert(t('common.error'), error.message);
+        setSaving(false);
+        return;
+      }
+
+      /* Older accounts may have no starting_weight — backfill once. */
+      if (!profile?.starting_weight && updates.weight) {
+        await supabase
+          .from('user_profiles')
+          .update({ starting_weight: updates.weight })
+          .eq('id', user.id);
+      }
+
+      if (updates.language !== language) {
+        await setLanguage(updates.language);
+      }
+
+      setEditing(false);
+      await fetchProfile();
+      Alert.alert(`✅ ${t('common.saved')}`);
+    } catch (error) {
+      console.log('PROFILE SAVE ERROR:', error);
+      Alert.alert(t('common.error'), t('common.tryAgain'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const logout = () => {
+    Alert.alert(t('auth.logout'), t('auth.logoutConfirm'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('auth.logout'),
+        style: 'destructive',
+        onPress: async () => {
+          await supabase.auth.signOut();
+          navigation.getParent()?.reset({
+            index: 0,
+            routes: [{ name: 'Login' }],
+          });
+        },
+      },
+    ]);
+  };
+
+  const toggleCondition = (id) => {
+    setForm(prev => {
+      const current = prev.medical_conditions || [];
+      return {
+        ...prev,
+        medical_conditions: current.includes(id)
+          ? current.filter(c => c !== id)
+          : [...current, id],
+      };
+    });
   };
 
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#1D9E75" />
+        <ActivityIndicator size="large" color={GREEN} />
       </View>
     );
   }
 
-  const LEVELS = [
-    { name: 'Bronze', min: 0, color: '#CD7F32' },
-    { name: 'Silver', min: 1000, color: '#C0C0C0' },
-    { name: 'Gold', min: 2000, color: '#FFD700' },
-    { name: 'Platinum', min: 5000, color: '#1D9E75' },
-  ];
+  // ---------- derived ----------
+  const heightM = Number(profile?.height) / 100;
+  const bmi =
+    heightM > 0 && Number(profile?.weight) > 0
+      ? (Number(profile.weight) / (heightM * heightM)).toFixed(1)
+      : null;
 
-  const points = loyalty?.points || 0;
-  const currentLevel = [...LEVELS].reverse().find(l => points >= l.min) || LEVELS[0];
+  const bmiLabel =
+    bmi === null
+      ? '—'
+      : bmi < 18.5
+        ? t('profile.underweight')
+        : bmi < 25
+          ? t('profile.normal')
+          : bmi < 30
+            ? t('profile.overweight')
+            : t('profile.obese');
 
-  const bmi = profile?.weight && profile?.height
-    ? (profile.weight / ((profile.height / 100) ** 2)).toFixed(1)
-    : null;
+  const startWeight = Number(profile?.starting_weight) || null;
+  const currentWeight = Number(profile?.weight) || null;
+  const targetWeight = Number(profile?.target_weight) || null;
 
-  const bmiCategory = bmi
-    ? bmi < 18.5 ? 'Underweight' : bmi < 25 ? 'Normal' : bmi < 30 ? 'Overweight' : 'Obese'
-    : null;
+  const hasGoal =
+    startWeight !== null && currentWeight !== null && targetWeight !== null;
 
-  const bmiColor = bmi
-    ? bmi < 18.5 ? '#F59E0B' : bmi < 25 ? '#1D9E75' : bmi < 30 ? '#F59E0B' : '#EF4444'
-    : '#888';
+  let progressPercent = 0;
+  let remainingKg = 0;
+
+  if (hasGoal) {
+    const totalDistance = Math.abs(startWeight - targetWeight);
+    const covered = Math.abs(startWeight - currentWeight);
+    progressPercent = totalDistance > 0 ? (covered / totalDistance) * 100 : 100;
+    remainingKg = Math.abs(currentWeight - targetWeight);
+
+    const goingRightWay =
+      (targetWeight < startWeight && currentWeight <= startWeight) ||
+      (targetWeight > startWeight && currentWeight >= startWeight) ||
+      targetWeight === startWeight;
+
+    if (!goingRightWay) progressPercent = 0;
+  }
+
+  const initial = (profile?.name || 'U').charAt(0).toUpperCase();
+  const mainGoalId = normalizeGoals(profile?.goals)[0];
+  const goalLabel = mainGoalId
+    ? `${GOAL_EMOJI[mainGoalId] || ''} ${t(`goals.${mainGoalId}`)}`
+    : '—';
+
+  const rtlText = { textAlign: isRTL ? 'right' : 'left' };
+  const kg = t('common.kg');
 
   return (
-    <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+    <View style={styles.screen}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
 
-      {/* Header */}
-      <View style={styles.header}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarText}>
-            {(profile?.name || 'U')[0].toUpperCase()}
-          </Text>
-        </View>
-        <Text style={styles.userName}>{profile?.name}</Text>
-        <View style={[styles.levelBadge, { backgroundColor: currentLevel.color }]}>
-          <Text style={styles.levelBadgeText}>{currentLevel.name} Member</Text>
-        </View>
-        <Text style={styles.pointsText}>{points} points</Text>
-      </View>
-
-      {/* BMI card */}
-      {bmi && (
-        <View style={styles.bmiCard}>
-          <View style={styles.bmiLeft}>
-            <Text style={styles.bmiTitle}>Your BMI</Text>
-            <Text style={styles.bmiDesc}>Body Mass Index</Text>
+        {/* HEADER */}
+        <View style={styles.header}>
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>{initial}</Text>
           </View>
-          <View style={styles.bmiRight}>
-            <Text style={[styles.bmiValue, { color: bmiColor }]}>{bmi}</Text>
-            <Text style={[styles.bmiCategory, { color: bmiColor }]}>{bmiCategory}</Text>
-          </View>
-        </View>
-      )}
+          <Text style={styles.name}>{profile?.name || t('profile.title')}</Text>
+          <Text style={styles.email}>{email}</Text>
 
-      {/* Stats */}
-      <View style={styles.statsRow}>
-        <View style={styles.statCard}>
-          <Text style={styles.statEmoji}>⚖️</Text>
-          <Text style={styles.statValue}>{profile?.weight} {profile?.weight_unit}</Text>
-          <Text style={styles.statLabel}>Weight</Text>
+          <TouchableOpacity style={styles.editButton} onPress={openEditor}>
+            <Text style={styles.editButtonText}>✏️ {t('profile.editProfile')}</Text>
+          </TouchableOpacity>
         </View>
-        <View style={styles.statCard}>
-          <Text style={styles.statEmoji}>📏</Text>
-          <Text style={styles.statValue}>{profile?.height} {profile?.height_unit}</Text>
-          <Text style={styles.statLabel}>Height</Text>
-        </View>
-        <View style={styles.statCard}>
-          <Text style={styles.statEmoji}>🏃</Text>
-          <Text style={styles.statValue} numberOfLines={1}>{profile?.activity_level}</Text>
-          <Text style={styles.statLabel}>Activity</Text>
-        </View>
-      </View>
 
-      {/* Goals */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>My goals</Text>
-        <View style={styles.goalsRow}>
-          {(profile?.goals || []).map((goal, i) => (
-            <View key={i} style={styles.goalTag}>
-              <Text style={styles.goalTagText}>{goal}</Text>
+        {/* WEIGHT GOAL */}
+        <View style={styles.card}>
+          <Text style={[styles.cardTitle, rtlText]}>🎯 {t('profile.weightGoal')}</Text>
+
+          {hasGoal ? (
+            <>
+              <View style={styles.weightRow}>
+                <View style={styles.weightItem}>
+                  <Text style={styles.weightLabel}>{t('profile.start')}</Text>
+                  <Text style={styles.weightValue}>{startWeight} {kg}</Text>
+                </View>
+                <Text style={styles.weightArrow}>{isRTL ? '←' : '→'}</Text>
+                <View style={styles.weightItem}>
+                  <Text style={[styles.weightLabel, { color: GREEN }]}>
+                    {t('profile.now')}
+                  </Text>
+                  <Text style={[styles.weightValue, styles.weightValueCurrent]}>
+                    {currentWeight} {kg}
+                  </Text>
+                </View>
+                <Text style={styles.weightArrow}>{isRTL ? '←' : '→'}</Text>
+                <View style={styles.weightItem}>
+                  <Text style={styles.weightLabel}>{t('profile.target')}</Text>
+                  <Text style={styles.weightValue}>{targetWeight} {kg}</Text>
+                </View>
+              </View>
+
+              <View style={styles.progressTrack}>
+                <View
+                  style={[
+                    styles.progressFill,
+                    { width: `${clampPercent(progressPercent)}%` },
+                  ]}
+                />
+              </View>
+
+              <View style={styles.progressFooter}>
+                <Text style={styles.progressText}>
+                  {remainingKg <= 0.05
+                    ? t('profile.goalAchieved')
+                    : t('profile.remaining', {
+                        value: `${remainingKg.toFixed(1)} ${kg}`,
+                      })}
+                </Text>
+                <Text style={styles.progressPercent}>
+                  {Math.round(clampPercent(progressPercent))}%
+                </Text>
+              </View>
+            </>
+          ) : (
+            <View style={styles.emptyGoal}>
+              <Text style={styles.emptyGoalText}>{t('profile.noGoalYet')}</Text>
+              <TouchableOpacity style={styles.smallButton} onPress={openEditor}>
+                <Text style={styles.smallButtonText}>{t('profile.setTarget')}</Text>
+              </TouchableOpacity>
             </View>
-          ))}
+          )}
         </View>
-      </View>
 
-      {/* Edit profile button */}
-      <TouchableOpacity
-        style={styles.editBtn}
-        onPress={() => setEditing(true)}
-      >
-        <Text style={styles.editBtnText}>✏️ Edit Profile</Text>
-      </TouchableOpacity>
+        {/* BODY STATS */}
+        <View style={styles.card}>
+          <Text style={[styles.cardTitle, rtlText]}>📊 {t('profile.bodyStats')}</Text>
+          <View style={styles.statsRow}>
+            <View style={styles.statBox}>
+              <Text style={styles.statEmoji}>⚖️</Text>
+              <Text style={styles.statValue}>
+                {profile?.weight ? `${profile.weight} ${kg}` : '—'}
+              </Text>
+              <Text style={styles.statLabel}>{t('profile.weight')}</Text>
+            </View>
+            <View style={styles.statBox}>
+              <Text style={styles.statEmoji}>📏</Text>
+              <Text style={styles.statValue}>
+                {profile?.height ? `${profile.height} ${t('common.cm')}` : '—'}
+              </Text>
+              <Text style={styles.statLabel}>{t('profile.height')}</Text>
+            </View>
+            <View style={styles.statBox}>
+              <Text style={styles.statEmoji}>🧮</Text>
+              <Text style={styles.statValue}>{bmi ?? '—'}</Text>
+              <Text style={styles.statLabel}>{bmiLabel}</Text>
+            </View>
+          </View>
+        </View>
 
-      {/* Account section */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Account</Text>
-        <TouchableOpacity style={styles.menuItem}>
-          <Text style={styles.menuItemText}>🔔 Notifications</Text>
-          <Text style={styles.menuItemArrow}>›</Text>
+        {/* PERSONAL DETAILS */}
+        <View style={styles.card}>
+          <Text style={[styles.cardTitle, rtlText]}>
+            👤 {t('profile.personalDetails')}
+          </Text>
+
+          <View style={styles.detailRow}>
+            <Text style={styles.detailLabel}>{t('profile.age')}</Text>
+            <Text style={styles.detailValue}>{profile?.age ?? '—'}</Text>
+          </View>
+          <View style={styles.detailRow}>
+            <Text style={styles.detailLabel}>{t('profile.sex')}</Text>
+            <Text style={styles.detailValue}>
+              {profile?.sex === 'Male'
+                ? t('onboarding.male')
+                : profile?.sex === 'Female'
+                  ? t('onboarding.female')
+                  : '—'}
+            </Text>
+          </View>
+          <View style={styles.detailRow}>
+            <Text style={styles.detailLabel}>{t('profile.goal')}</Text>
+            <Text style={styles.detailValue}>{goalLabel}</Text>
+          </View>
+          <View style={styles.detailRow}>
+            <Text style={styles.detailLabel}>{t('profile.language')}</Text>
+            <Text style={styles.detailValue}>
+              {LANGUAGES.find(l => l.id === (profile?.language || 'ar'))?.label}
+            </Text>
+          </View>
+        </View>
+
+        {/* MEDICAL CONDITIONS */}
+        <View style={styles.card}>
+          <Text style={[styles.cardTitle, rtlText]}>
+            🩺 {t('profile.medicalConditions')}
+          </Text>
+          {(profile?.medical_conditions || []).length === 0 ? (
+            <Text style={[styles.mutedText, rtlText]}>
+              {t('profile.noneDeclared')}
+            </Text>
+          ) : (
+            <View style={styles.tagRow}>
+              {(profile.medical_conditions || []).map(id => (
+                <View key={id} style={styles.tag}>
+                  <Text style={styles.tagText}>
+                    {CONDITION_EMOJI[id] || ''} {t(`conditions.${id}`)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          )}
+        </View>
+
+        {/* LOYALTY */}
+        <View style={styles.card}>
+          <Text style={[styles.cardTitle, rtlText]}>⭐ {t('profile.loyalty')}</Text>
+          <View style={styles.loyaltyRow}>
+            <View>
+              <Text style={styles.loyaltyPoints}>
+                {loyalty?.points ?? 0} {t('common.points')}
+              </Text>
+              <Text style={styles.mutedText}>{loyalty?.level || 'Bronze'}</Text>
+            </View>
+            <TouchableOpacity
+              style={styles.smallButton}
+              onPress={() => navigation.navigate('Rewards')}
+            >
+              <Text style={styles.smallButtonText}>
+                {t('profile.viewRewards')} {isRTL ? '←' : '→'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        <TouchableOpacity style={styles.logoutButton} onPress={logout}>
+          <Text style={styles.logoutText}>{t('auth.logout')}</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.menuItem}>
-          <Text style={styles.menuItemText}>🔒 Privacy</Text>
-          <Text style={styles.menuItemArrow}>›</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.menuItem}>
-          <Text style={styles.menuItemText}>❓ Help & Support</Text>
-          <Text style={styles.menuItemArrow}>›</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.menuItem}>
-          <Text style={styles.menuItemText}>📋 Terms & Privacy Policy</Text>
-          <Text style={styles.menuItemArrow}>›</Text>
-        </TouchableOpacity>
-      </View>
 
-      {/* Logout */}
-      <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
-        <Text style={styles.logoutBtnText}>Logout</Text>
-      </TouchableOpacity>
+        <View style={{ height: 40 }} />
+      </ScrollView>
 
-      <Text style={styles.version}>Shifa v1.0.0</Text>
-
-      <View style={{ height: 40 }} />
-
-      {/* Edit modal */}
+      {/* EDIT MODAL */}
       <Modal
         visible={editing}
         animationType="slide"
@@ -219,187 +430,272 @@ export default function ProfileScreen({ navigation }) {
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Edit Profile</Text>
+              <Text style={styles.modalTitle}>{t('profile.editProfile')}</Text>
               <TouchableOpacity onPress={() => setEditing(false)}>
                 <Text style={styles.modalClose}>✕</Text>
               </TouchableOpacity>
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false}>
-              <Text style={styles.inputLabel}>Name</Text>
+              <Text style={[styles.inputLabel, rtlText]}>
+                {t('onboarding.nameLabel')}
+              </Text>
               <TextInput
-                style={styles.input}
-                value={editData.name}
-                onChangeText={v => setEditData(p => ({ ...p, name: v }))}
-                placeholder="Your name"
+                style={[styles.input, rtlText]}
+                value={form.name}
+                onChangeText={v => setForm(p => ({ ...p, name: v }))}
+                placeholder={t('onboarding.namePlaceholder')}
+                placeholderTextColor="#ccc"
               />
 
-              <Text style={styles.inputLabel}>Age</Text>
+              <Text style={[styles.inputLabel, rtlText]}>{t('profile.age')}</Text>
               <TextInput
-                style={styles.input}
-                value={String(editData.age || '')}
-                onChangeText={v => setEditData(p => ({ ...p, age: v }))}
+                style={[styles.input, rtlText]}
+                value={form.age}
+                onChangeText={v => setForm(p => ({ ...p, age: v }))}
                 keyboardType="numeric"
-                placeholder="Your age"
+                maxLength={3}
+                placeholder={t('onboarding.agePlaceholder')}
+                placeholderTextColor="#ccc"
               />
 
-              <Text style={styles.inputLabel}>Height (cm)</Text>
+              <Text style={[styles.inputLabel, rtlText]}>
+                {t('profile.height')} ({t('common.cm')})
+              </Text>
               <TextInput
-                style={styles.input}
-                value={String(editData.height || '')}
-                onChangeText={v => setEditData(p => ({ ...p, height: v }))}
+                style={[styles.input, rtlText]}
+                value={form.height}
+                onChangeText={v => setForm(p => ({ ...p, height: v }))}
                 keyboardType="numeric"
-                placeholder="Height in cm"
+                placeholder={t('onboarding.heightPlaceholder')}
+                placeholderTextColor="#ccc"
               />
 
-              <Text style={styles.inputLabel}>Weight (kg)</Text>
+              <Text style={[styles.inputLabel, rtlText]}>
+                {t('profile.currentWeight')} ({kg})
+              </Text>
               <TextInput
-                style={styles.input}
-                value={String(editData.weight || '')}
-                onChangeText={v => setEditData(p => ({ ...p, weight: v }))}
+                style={[styles.input, rtlText]}
+                value={form.weight}
+                onChangeText={v => setForm(p => ({ ...p, weight: v }))}
                 keyboardType="numeric"
-                placeholder="Weight in kg"
+                placeholder={t('onboarding.weightPlaceholder')}
+                placeholderTextColor="#ccc"
               />
 
-              <Text style={styles.inputLabel}>Sex</Text>
+              <Text style={[styles.inputLabel, rtlText]}>
+                {t('profile.targetWeight')} ({kg})
+              </Text>
+              <TextInput
+                style={[styles.input, rtlText]}
+                value={form.target_weight}
+                onChangeText={v => setForm(p => ({ ...p, target_weight: v }))}
+                keyboardType="numeric"
+                placeholder={t('onboarding.targetPlaceholder')}
+                placeholderTextColor="#ccc"
+              />
+
+              {profile?.starting_weight ? (
+                <Text style={[styles.helperText, rtlText]}>
+                  {t('profile.startingWeightNote', {
+                    value: `${profile.starting_weight} ${kg}`,
+                  })}
+                </Text>
+              ) : null}
+
+              <Text style={[styles.inputLabel, rtlText]}>{t('profile.sex')}</Text>
               <View style={styles.optionRow}>
-                {['Male', 'Female'].map(s => (
+                {[
+                  { id: 'Male', label: t('onboarding.male') },
+                  { id: 'Female', label: t('onboarding.female') },
+                ].map(s => (
                   <TouchableOpacity
-                    key={s}
-                    style={[styles.optionBtn, editData.sex === s && styles.optionBtnActive]}
-                    onPress={() => setEditData(p => ({ ...p, sex: s }))}
+                    key={s.id}
+                    style={[styles.optionBtn, form.sex === s.id && styles.optionBtnActive]}
+                    onPress={() => setForm(p => ({ ...p, sex: s.id }))}
                   >
-                    <Text style={[styles.optionBtnText, editData.sex === s && styles.optionBtnTextActive]}>
-                      {s}
+                    <Text
+                      style={[
+                        styles.optionBtnText,
+                        form.sex === s.id && styles.optionBtnTextActive,
+                      ]}
+                    >
+                      {s.label}
                     </Text>
                   </TouchableOpacity>
                 ))}
               </View>
 
-              <Text style={styles.inputLabel}>Activity level</Text>
-              {['sitting', 'standing', 'walking', 'intense'].map(level => (
-                <TouchableOpacity
-                  key={level}
-                  style={[styles.activityOption, editData.activity_level === level && styles.activityOptionActive]}
-                  onPress={() => setEditData(p => ({ ...p, activity_level: level }))}
-                >
-                  <Text style={[styles.activityOptionText, editData.activity_level === level && styles.activityOptionTextActive]}>
-                    {level.charAt(0).toUpperCase() + level.slice(1)}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-
-              <Text style={styles.inputLabel}>Goal</Text>
-              {['weight_loss', 'muscle_gain', 'general_wellness'].map(goal => (
-                <TouchableOpacity
-                  key={goal}
-                  style={[
-                    styles.activityOption,
-                    (editData.goals?.[0] === goal || editData.goals === goal) && styles.activityOptionActive
-                  ]}
-                  onPress={() => setEditData(p => ({ ...p, goals: [goal] }))}
-                >
-                  <Text style={[
-                    styles.activityOptionText,
-                    (editData.goals?.[0] === goal || editData.goals === goal) && styles.activityOptionTextActive
-                  ]}>
-                    {goal === 'weight_loss' ? '🔥 Weight Loss' : goal === 'muscle_gain' ? '💪 Muscle Gain' : '🌿 General Wellness'}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-
-              <Text style={styles.inputLabel}>Medical conditions</Text>
-              {[
-                { id: 'pregnancy', label: '🤰 Pregnancy' },
-                { id: 'breastfeeding', label: '🤱 Breastfeeding' },
-                { id: 'hypertension', label: '❤️ Hypertension' },
-                { id: 'diabetes', label: '🩸 Diabetes' },
-              ].map(condition => {
-                const currentConditions = editData.medical_conditions || [];
-                const isSelected = currentConditions.includes(condition.id);
+              <Text style={[styles.inputLabel, rtlText]}>{t('profile.goal')}</Text>
+              {GOAL_IDS.map(id => {
+                const active = (form.goals || [])[0] === id;
                 return (
                   <TouchableOpacity
-                    key={condition.id}
-                    style={[styles.activityOption, isSelected && styles.activityOptionActive]}
-                    onPress={() => {
-                      const updated = isSelected
-                        ? currentConditions.filter(c => c !== condition.id)
-                        : [...currentConditions, condition.id];
-                      setEditData(p => ({ ...p, medical_conditions: updated }));
-                    }}
+                    key={id}
+                    style={[styles.listOption, active && styles.listOptionActive]}
+                    onPress={() => setForm(p => ({ ...p, goals: [id] }))}
                   >
-                    <Text style={[styles.activityOptionText, isSelected && styles.activityOptionTextActive]}>
-                      {condition.label}
+                    <Text
+                      style={[
+                        styles.listOptionText,
+                        active && styles.listOptionTextActive,
+                      ]}
+                    >
+                      {GOAL_EMOJI[id]} {t(`goals.${id}`)}
                     </Text>
                   </TouchableOpacity>
                 );
               })}
 
-              <TouchableOpacity style={styles.saveBtn} onPress={saveProfile}>
-                <Text style={styles.saveBtnText}>Save changes</Text>
+              <Text style={[styles.inputLabel, rtlText]}>
+                {t('profile.medicalConditions')}
+              </Text>
+              {CONDITION_IDS.map(id => {
+                const active = (form.medical_conditions || []).includes(id);
+                return (
+                  <TouchableOpacity
+                    key={id}
+                    style={[styles.listOption, active && styles.listOptionActive]}
+                    onPress={() => toggleCondition(id)}
+                  >
+                    <Text
+                      style={[
+                        styles.listOptionText,
+                        active && styles.listOptionTextActive,
+                      ]}
+                    >
+                      {CONDITION_EMOJI[id]} {t(`conditions.${id}`)}
+                    </Text>
+                    <Text style={styles.checkmark}>{active ? '✓' : ''}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+
+              <Text style={[styles.inputLabel, rtlText]}>
+                {t('profile.language')}
+              </Text>
+              <View style={styles.optionRow}>
+                {LANGUAGES.map(lang => (
+                  <TouchableOpacity
+                    key={lang.id}
+                    style={[
+                      styles.optionBtn,
+                      form.language === lang.id && styles.optionBtnActive,
+                    ]}
+                    onPress={() => setForm(p => ({ ...p, language: lang.id }))}
+                  >
+                    <Text
+                      style={[
+                        styles.optionBtnText,
+                        form.language === lang.id && styles.optionBtnTextActive,
+                      ]}
+                    >
+                      {lang.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <TouchableOpacity
+                style={[styles.saveButton, saving && styles.saveButtonDisabled]}
+                onPress={saveProfile}
+                disabled={saving}
+              >
+                {saving ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <Text style={styles.saveButtonText}>{t('common.save')}</Text>
+                )}
               </TouchableOpacity>
 
-              <View style={{ height: 20 }} />
+              <View style={{ height: 24 }} />
             </ScrollView>
           </View>
         </View>
       </Modal>
-
-    </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f8f8f8' },
-  loadingContainer: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  header: { backgroundColor: '#1D9E75', padding: 32, paddingTop: 70, alignItems: 'center' },
-  avatar: { width: 80, height: 80, borderRadius: 40, backgroundColor: 'rgba(255,255,255,0.3)', alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
-  avatarText: { fontSize: 36, color: '#fff', fontWeight: '700' },
-  userName: { fontSize: 24, fontWeight: '700', color: '#fff', marginBottom: 8 },
-  levelBadge: { paddingHorizontal: 16, paddingVertical: 6, borderRadius: 20, marginBottom: 8 },
-  levelBadgeText: { color: '#fff', fontWeight: '600', fontSize: 13 },
-  pointsText: { fontSize: 14, color: 'rgba(255,255,255,0.8)' },
-  bmiCard: { margin: 16, backgroundColor: '#fff', borderRadius: 16, padding: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  bmiLeft: {},
-  bmiTitle: { fontSize: 18, fontWeight: '700', color: '#1a1a1a' },
-  bmiDesc: { fontSize: 13, color: '#888', marginTop: 4 },
-  bmiRight: { alignItems: 'center' },
-  bmiValue: { fontSize: 40, fontWeight: '700' },
-  bmiCategory: { fontSize: 13, fontWeight: '600' },
-  statsRow: { flexDirection: 'row', gap: 12, paddingHorizontal: 16, marginBottom: 12 },
-  statCard: { flex: 1, backgroundColor: '#fff', borderRadius: 12, padding: 14, alignItems: 'center' },
-  statEmoji: { fontSize: 20, marginBottom: 6 },
-  statValue: { fontSize: 13, fontWeight: '700', color: '#1a1a1a', textAlign: 'center' },
-  statLabel: { fontSize: 11, color: '#888', marginTop: 2 },
-  section: { backgroundColor: '#fff', margin: 16, marginTop: 0, marginBottom: 12, borderRadius: 16, padding: 16 },
-  sectionTitle: { fontSize: 16, fontWeight: '700', color: '#1a1a1a', marginBottom: 12 },
-  goalsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  goalTag: { backgroundColor: '#E1F5EE', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20 },
-  goalTagText: { fontSize: 12, color: '#1D9E75', fontWeight: '500' },
-  editBtn: { marginHorizontal: 16, marginBottom: 12, backgroundColor: '#fff', borderWidth: 1.5, borderColor: '#1D9E75', borderRadius: 12, padding: 14, alignItems: 'center' },
-  editBtnText: { color: '#1D9E75', fontWeight: '600', fontSize: 15 },
-  menuItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 14, borderBottomWidth: 0.5, borderBottomColor: '#f0f0f0' },
-  menuItemText: { fontSize: 15, color: '#1a1a1a' },
-  menuItemArrow: { fontSize: 20, color: '#ccc' },
-  logoutBtn: { marginHorizontal: 16, marginBottom: 8, backgroundColor: '#FEE2E2', borderRadius: 12, padding: 14, alignItems: 'center' },
-  logoutBtnText: { color: '#EF4444', fontWeight: '600', fontSize: 15 },
-  version: { textAlign: 'center', color: '#aaa', fontSize: 12, marginBottom: 8 },
+  screen: { flex: 1, backgroundColor: '#F6F7F9' },
+  content: { paddingBottom: 24 },
+  loadingContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F6F7F9' },
+
+  header: { backgroundColor: '#fff', alignItems: 'center', paddingTop: 60, paddingBottom: 24, paddingHorizontal: 24 },
+  avatar: { width: 82, height: 82, borderRadius: 41, backgroundColor: GREEN, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
+  avatarText: { fontSize: 32, fontWeight: '700', color: '#fff' },
+  name: { fontSize: 21, fontWeight: '700', color: '#101828' },
+  email: { fontSize: 13, color: '#8A94A6', marginTop: 4 },
+  editButton: { marginTop: 16, backgroundColor: GREEN_LIGHT, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 20 },
+  editButtonText: { fontSize: 13, fontWeight: '700', color: GREEN },
+
+  card: { marginHorizontal: 16, marginTop: 12, backgroundColor: '#fff', borderRadius: 18, padding: 16 },
+  cardTitle: { fontSize: 15, fontWeight: '700', color: '#101828', marginBottom: 14 },
+
+  weightRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
+  weightItem: { flex: 1, alignItems: 'center' },
+  weightLabel: { fontSize: 9, fontWeight: '700', color: '#98A2B3', letterSpacing: 0.5, marginBottom: 4 },
+  weightValue: { fontSize: 14, fontWeight: '700', color: '#475467' },
+  weightValueCurrent: { fontSize: 17, color: GREEN },
+  weightArrow: { fontSize: 14, color: '#D0D5DD', paddingHorizontal: 4 },
+
+  progressTrack: { height: 8, backgroundColor: '#EFF1F4', borderRadius: 5, overflow: 'hidden', marginBottom: 8 },
+  progressFill: { height: 8, backgroundColor: GREEN, borderRadius: 5 },
+  progressFooter: { flexDirection: 'row', justifyContent: 'space-between' },
+  progressText: { fontSize: 12, color: '#8A94A6' },
+  progressPercent: { fontSize: 12, fontWeight: '700', color: GREEN },
+
+  emptyGoal: { alignItems: 'center', paddingVertical: 8 },
+  emptyGoalText: { fontSize: 13, color: '#8A94A6', textAlign: 'center', lineHeight: 19, marginBottom: 12 },
+
+  statsRow: { flexDirection: 'row', gap: 8 },
+  statBox: { flex: 1, backgroundColor: '#F6F7F9', borderRadius: 14, padding: 12, alignItems: 'center' },
+  statEmoji: { fontSize: 20, marginBottom: 5 },
+  statValue: { fontSize: 14, fontWeight: '700', color: '#101828' },
+  statLabel: { fontSize: 10, color: '#8A94A6', marginTop: 2, textAlign: 'center' },
+
+  detailRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: '#F2F4F7' },
+  detailLabel: { fontSize: 13, color: '#8A94A6' },
+  detailValue: { fontSize: 13, fontWeight: '600', color: '#101828' },
+
+  mutedText: { fontSize: 13, color: '#8A94A6' },
+  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  tag: { backgroundColor: GREEN_LIGHT, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 14 },
+  tagText: { fontSize: 12, color: GREEN, fontWeight: '600' },
+
+  loyaltyRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  loyaltyPoints: { fontSize: 24, fontWeight: '700', color: GREEN },
+
+  smallButton: { backgroundColor: GREEN_LIGHT, paddingHorizontal: 14, paddingVertical: 9, borderRadius: 14 },
+  smallButtonText: { fontSize: 12, fontWeight: '700', color: GREEN },
+
+  logoutButton: { marginHorizontal: 16, marginTop: 20, backgroundColor: '#fff', borderRadius: 16, paddingVertical: 15, alignItems: 'center' },
+  logoutText: { fontSize: 14, fontWeight: '700', color: '#EF4444' },
+
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  modalContent: { backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, maxHeight: '90%' },
-  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
-  modalTitle: { fontSize: 18, fontWeight: '700', color: '#1a1a1a' },
-  modalClose: { fontSize: 18, color: '#888' },
-  inputLabel: { fontSize: 13, fontWeight: '600', color: '#888', marginBottom: 8, marginTop: 12 },
-  input: { borderWidth: 1, borderColor: '#eee', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12, fontSize: 15, color: '#1a1a1a', marginBottom: 4 },
-  optionRow: { flexDirection: 'row', gap: 10, marginBottom: 8 },
-  optionBtn: { flex: 1, padding: 12, borderRadius: 10, borderWidth: 1, borderColor: '#eee', alignItems: 'center' },
-  optionBtnActive: { borderColor: '#1D9E75', backgroundColor: '#E1F5EE' },
-  optionBtnText: { fontSize: 14, color: '#888' },
-  optionBtnTextActive: { color: '#1D9E75', fontWeight: '600' },
-  activityOption: { borderWidth: 1, borderColor: '#eee', borderRadius: 10, padding: 12, marginBottom: 8 },
-  activityOptionActive: { borderColor: '#1D9E75', backgroundColor: '#E1F5EE' },
-  activityOptionText: { fontSize: 14, color: '#888' },
-  activityOptionTextActive: { color: '#1D9E75', fontWeight: '600' },
-  saveBtn: { backgroundColor: '#1D9E75', paddingVertical: 16, borderRadius: 12, alignItems: 'center', marginTop: 16 },
-  saveBtnText: { color: '#fff', fontWeight: '600', fontSize: 15 },
+  modalContent: { backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, maxHeight: '92%' },
+  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  modalTitle: { fontSize: 18, fontWeight: '700', color: '#101828' },
+  modalClose: { fontSize: 18, color: '#8A94A6' },
+
+  inputLabel: { fontSize: 13, fontWeight: '600', color: '#475467', marginBottom: 8, marginTop: 14 },
+  input: { borderWidth: 1, borderColor: '#EFF1F4', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 13, fontSize: 15, color: '#101828' },
+  helperText: { fontSize: 11, color: '#98A2B3', marginTop: 8, lineHeight: 16 },
+
+  optionRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  optionBtn: { flex: 1, minWidth: 90, paddingVertical: 12, borderRadius: 12, borderWidth: 1.5, borderColor: '#EFF1F4', alignItems: 'center' },
+  optionBtnActive: { borderColor: GREEN, backgroundColor: GREEN_LIGHT },
+  optionBtnText: { fontSize: 13, color: '#8A94A6', fontWeight: '500' },
+  optionBtnTextActive: { color: GREEN, fontWeight: '700' },
+
+  listOption: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 13, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1.5, borderColor: '#EFF1F4', marginBottom: 8 },
+  listOptionActive: { borderColor: GREEN, backgroundColor: GREEN_LIGHT },
+  listOptionText: { fontSize: 14, color: '#475467' },
+  listOptionTextActive: { color: GREEN, fontWeight: '700' },
+  checkmark: { fontSize: 15, fontWeight: '700', color: GREEN },
+
+  saveButton: { backgroundColor: GREEN, paddingVertical: 16, borderRadius: 14, alignItems: 'center', marginTop: 24 },
+  saveButtonDisabled: { backgroundColor: '#ccc' },
+  saveButtonText: { fontSize: 15, fontWeight: '700', color: '#fff' },
 });
