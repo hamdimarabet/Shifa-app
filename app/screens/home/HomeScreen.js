@@ -13,8 +13,6 @@ import {
 
 import { supabase } from '../../lib/supabase';
 import { useLanguage } from '../../context/LanguageContext';
-import MediaCarousel from '../../components/MediaCarousel';
-import DailyQuiz from '../../components/DailyQuiz';
 
 
 const API_URL = (
@@ -834,9 +832,15 @@ export default function HomeScreen({
   const loyaltyProgress =
     dashboard?.loyalty;
 
+  /*
+   * The Supabase loyalty table is the single source of truth:
+   * quiz, check-in, chat, meal scan and orders all write to it.
+   * The dashboard endpoint keeps a separate counter, so it is only
+   * used as a fallback when the profile row has not loaded yet.
+   */
   const points =
-    loyaltyProgress?.points ??
     loyalty?.points ??
+    loyaltyProgress?.points ??
     0;
   const loyaltyMessage =
     loyaltyProgress?.message ||
@@ -938,7 +942,7 @@ export default function HomeScreen({
       if (activeDays >= 7) {
         achievements.push({
           emoji: '🔥',
-          title: '7 active days',
+          title: '7 {t('home.activeDays')}',
           subtitle:
             'Weekly consistency',
         });
@@ -1184,8 +1188,7 @@ export default function HomeScreen({
         
 
         {/* CHECK-IN BUTTON */}
-        <MediaCarousel />
-        <DailyQuiz />
+
         <TouchableOpacity
           style={styles.checkInCard}
           onPress={() =>
@@ -1262,7 +1265,7 @@ export default function HomeScreen({
                 </Text>
               </View>
 
-              <AiBadge text="Shifa analyzed" />
+              <AiBadge text={t("home.analyzedBadge")} />
             </View>
 
             <View
@@ -1379,7 +1382,7 @@ export default function HomeScreen({
           <View style={styles.workoutCard}>
             <View style={styles.workoutTop}>
               <View style={{ flex: 1 }}>
-                <AiBadge text="Workout coach" />
+                <AiBadge text={t("home.coachBadge")} />
 
                 <Text style={styles.workoutEyebrow}>
                   🧠 PERSONALIZED FOR TODAY
@@ -1627,7 +1630,7 @@ export default function HomeScreen({
                 </Text>
               </View>
 
-              <AiBadge text="Nutrition" />
+              <AiBadge text={t("home.nutritionBadge")} />
             </View>
 
             <View style={styles.mealPlanSummary}>
@@ -1757,11 +1760,11 @@ export default function HomeScreen({
                 </Text>
 
                 <Text style={styles.cardSubtitle}>
-                  Simple actions selected for your goal and current profile
+                  {t('home.actionsSubtitle')}
                 </Text>
               </View>
 
-              <AiBadge text="Actions" />
+              <AiBadge text={t("home.actionsBadge")} />
             </View>
 
             {dailyActions.map((item, index) => {
@@ -1823,8 +1826,7 @@ export default function HomeScreen({
                     styles.cardTitle
                   }
                 >
-                  ✨ Your week with
-                  Shifa
+                  {'✨ ' + t('home.yourWeek')}
                 </Text>
 
                 <Text
@@ -1832,12 +1834,11 @@ export default function HomeScreen({
                     styles.cardSubtitle
                   }
                 >
-                  Trends from your
-                  recent check-ins
+                  {t('home.weekTrends')}
                 </Text>
               </View>
 
-              <AiBadge text="Weekly insight" />
+              <AiBadge text={t("home.weeklyInsight")} />
             </View>
 
             <View
@@ -1867,7 +1868,7 @@ export default function HomeScreen({
                       .weeklyStatLabel
                   }
                 >
-                  active days
+                  {t('home.activeDays')}
                 </Text>
               </View>
 
@@ -1907,7 +1908,7 @@ export default function HomeScreen({
                       .weeklyStatLabel
                   }
                 >
-                  activity change
+                  {t('home.activityChange')}
                 </Text>
               </View>
 
@@ -1933,7 +1934,7 @@ export default function HomeScreen({
                       .weeklyStatLabel
                   }
                 >
-                  high-sugar days
+                  {t('home.sugarDays')}
                 </Text>
               </View>
             </View>
@@ -1950,7 +1951,7 @@ export default function HomeScreen({
                       .weeklyInsightTitle
                   }
                 >
-                  🤖 Shifa’s insight
+                  {'🤖 ' + t('home.shifaInsight')}
                 </Text>
 
                 <Text
@@ -1973,7 +1974,7 @@ export default function HomeScreen({
           <View style={styles.loyaltyTop}>
             <View style={{ flex: 1 }}>
               <Text style={styles.loyaltyCoachLabel}>
-                ⭐ LOYALTY COACH
+                {'⭐ ' + t('home.loyaltyCoach')}
               </Text>
 
               <Text style={styles.loyaltyLevel}>
@@ -2049,7 +2050,7 @@ export default function HomeScreen({
                 </Text>
 
                 <Text style={styles.loyaltyMessageTitle}>
-                  Shifa’s loyalty insight
+                  {t('home.loyaltyInsight')}
                 </Text>
               </View>
 
@@ -2061,7 +2062,7 @@ export default function HomeScreen({
 
           <View style={styles.earningOpportunities}>
             <Text style={styles.earningTitle}>
-              ✨ Today’s earning opportunities
+              {'✨ ' + t('home.earningOpportunities')}
             </Text>
 
             <View style={styles.earningRow}>
@@ -2073,11 +2074,11 @@ export default function HomeScreen({
 
               <View style={{ flex: 1 }}>
                 <Text style={styles.earningAction}>
-                  Complete your daily check-in
+                  {t('home.earnCheckin')}
                 </Text>
 
                 <Text style={styles.earningDescription}>
-                  Log your meals, activity and mood
+                  {t('home.earnCheckinDesc')}
                 </Text>
               </View>
 
@@ -2239,7 +2240,7 @@ export default function HomeScreen({
                       </Text>
                     </View>
 
-                    <AiBadge text="Shifa match" />
+                    <AiBadge text={t("home.matchBadge")} />
                   </View>
 
                   <Text
@@ -2907,7 +2908,7 @@ export default function HomeScreen({
             styles.floatingChatText
           }
         >
-          💬 Ask Shifa
+          💬 {t('home.askShifa')}
         </Text>
       </TouchableOpacity>
 
