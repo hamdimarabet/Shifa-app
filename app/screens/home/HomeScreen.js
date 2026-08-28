@@ -39,20 +39,6 @@ const FALLBACK_MEALS = [
 ];
 
 
-const LABELS = {
-  muscle_gain: 'Muscle gain',
-  weight_loss: 'Weight loss',
-  weight_management: 'Weight management',
-  general_wellness: 'General wellness',
-  glycemic_balance: 'Blood-sugar balance',
-  insulin_sensitivity: 'Insulin sensitivity',
-  digestion: 'Digestive wellness',
-  constipation: 'Digestive regularity',
-  detox: 'Detox support',
-  respiratory_support: 'Respiratory wellness',
-  stress_anxiety: 'Stress balance',
-  sleep: 'Sleep quality',
-};
 
 
 const WEEK_DAYS = [
@@ -66,15 +52,22 @@ const WEEK_DAYS = [
 ];
 
 
-function formatLabel(value) {
+function formatLabel(value, t) {
   if (!value) {
     return '—';
   }
 
-  return (
-    LABELS[value] ||
-    String(value).replace(/_/g, ' ')
-  );
+  /*
+   * Goal and focus keys come from the backend in snake_case.
+   * Look them up in the translations; if a key has no entry,
+   * fall back to a readable version of the raw value.
+   */
+  const translated = t ? t(`labels.${value}`) : null;
+  if (translated && translated !== `labels.${value}`) {
+    return translated;
+  }
+
+  return String(value).replace(/_/g, ' ');
 }
 
 
@@ -194,7 +187,7 @@ function MiniBarChart({
         </Text>
 
         <Text style={styles.emptyChartText}>
-          Not enough data yet.
+          {t('home.notEnoughData')}
         </Text>
       </View>
     );
@@ -341,28 +334,15 @@ export default function HomeScreen({
   const [aiTip, setAiTip] =
     useState('');
 
-  const [greeting, setGreeting] =
-    useState('');
+
 
 
   useEffect(() => {
-    setGreetingByTime();
     fetchData();
   }, []);
 
 
-  const setGreetingByTime = () => {
-    const hour = new Date().getHours();
-
-    if (hour < 12) {
-      setGreeting(t('home.goodMorning'));
-    } else if (hour < 17) {
-      setGreeting(t('home.goodAfternoon'));
-    } else {
-      setGreeting(t('home.goodEvening'));
-    }
-  };
-
+  
 
   const fetchData = async () => {
     try {
@@ -797,6 +777,19 @@ export default function HomeScreen({
   // DATA PREPARATION
   // =========================
 
+  /*
+   * Derived during render, not stored in state: the language context
+   * loads asynchronously, so a greeting captured on mount would keep
+   * the previous language.
+   */
+  const hour = new Date().getHours();
+  const greeting =
+    hour < 12
+      ? t('home.goodMorning')
+      : hour < 17
+        ? t('home.goodAfternoon')
+        : t('home.goodEvening');
+
   const mainGoal =
     normalizeGoals(
       profile?.goals
@@ -847,9 +840,9 @@ export default function HomeScreen({
     loyalty?.message ||
     (
       loyaltyProgress?.next_level
-        ? `You are ${loyaltyProgress.points_to_next_level} points away from ${loyaltyProgress.next_level}.`
+        ? t('home.pointsAway', { points: loyaltyProgress.points_to_next_level, level: loyaltyProgress.next_level })
         : loyaltyProgress
-          ? 'You have reached the highest loyalty level.'
+          ? t('rewards.maxLevel')
           : ''
     );
   const weeklyMetrics =
@@ -942,9 +935,8 @@ export default function HomeScreen({
       if (activeDays >= 7) {
         achievements.push({
           emoji: '🔥',
-          title: '7 {t('home.activeDays')}',
-          subtitle:
-            'Weekly consistency',
+          title: `7 ${t('home.activeDays')}`,
+          subtitle: t('home.achWeekly'),
         });
       }
 
@@ -955,11 +947,8 @@ export default function HomeScreen({
       ) {
         achievements.push({
           emoji: '🥇',
-          title: 'High consistency',
-          subtitle:
-            `${Math.round(
-              consistency
-            )}% score`,
+          title: t('home.achConsistency'),
+          subtitle: `${Math.round(consistency)}%`,
         });
       }
 
@@ -972,10 +961,8 @@ export default function HomeScreen({
       ) {
         achievements.push({
           emoji: '🏆',
-          title:
-            `${loyaltyProgress.current_level} level`,
-          subtitle:
-            'Loyalty milestone',
+          title: `${loyaltyProgress.current_level}`,
+          subtitle: t('home.achLoyalty'),
         });
       }
 
@@ -986,13 +973,8 @@ export default function HomeScreen({
       ) {
         achievements.push({
           emoji: '⚖️',
-          title:
-            `${Math.round(
-              weightGoal
-                .progress_percent
-            )}% achieved`,
-          subtitle:
-            'Weight goal progress',
+          title: `${Math.round(weightGoal.progress_percent)}%`,
+          subtitle: t('home.achWeightGoal'),
         });
       }
 
@@ -1111,7 +1093,7 @@ export default function HomeScreen({
                   styles.livePillText
                 }
               >
-                LIVE
+                {t('home.live')}
               </Text>
             </View>
           </View>
@@ -1145,9 +1127,7 @@ export default function HomeScreen({
                   styles.heroFocusValue
                 }
               >
-                {formatLabel(
-                  mainGoal
-                )}
+                {formatLabel(mainGoal, t)}
               </Text>
             </View>
 
@@ -1175,9 +1155,7 @@ export default function HomeScreen({
                   styles.heroFocusValue
                 }
               >
-                {formatLabel(
-                  priorityFocus
-                )}
+                {formatLabel(priorityFocus, t)}
               </Text>
             </View>
           </View>
@@ -1260,8 +1238,7 @@ export default function HomeScreen({
                     styles.cardSubtitle
                   }
                 >
-                  Your latest AI
-                  analysis
+                  {t('home.latestAnalysis')}
                 </Text>
               </View>
 
@@ -1324,8 +1301,7 @@ export default function HomeScreen({
                     styles.insightTitle
                   }
                 >
-                  🤖 Estimated weekly
-                  trend
+                  {'🤖 ' + t('home.estimatedTrend')}
                 </Text>
 
                 <Text
@@ -1333,9 +1309,7 @@ export default function HomeScreen({
                     styles.insightText
                   }
                 >
-                  {formatLabel(
-                    weightTrend
-                  )}{' '}
+                  {formatLabel(weightTrend, t)}{' '}
                   • {weeklyChange}{' '}
                   kg/week
                 </Text>
@@ -1351,10 +1325,7 @@ export default function HomeScreen({
                     styles.insightTextMuted
                   }
                 >
-                  Add a fuller day of
-                  meals to unlock an
-                  estimated weekly
-                  trend.
+                  {t('home.needMoreData')}
                 </Text>
               </View>
             )}
@@ -1385,7 +1356,7 @@ export default function HomeScreen({
                 <AiBadge text={t("home.coachBadge")} />
 
                 <Text style={styles.workoutEyebrow}>
-                  🧠 PERSONALIZED FOR TODAY
+                  {'🧠 ' + t('home.personalizedToday')}
                 </Text>
               </View>
 
@@ -1443,11 +1414,11 @@ export default function HomeScreen({
 
                   <View style={{ flex: 1 }}>
                     <Text style={styles.workoutPhaseNumber}>
-                      PHASE 1
+                      {t('home.phase')} 1
                     </Text>
 
                     <Text style={styles.workoutPhaseTitle}>
-                      Warm-up
+                      {t('home.warmup')}
                     </Text>
                   </View>
                 </View>
@@ -1469,18 +1440,18 @@ export default function HomeScreen({
 
                   <View style={{ flex: 1 }}>
                     <Text style={styles.workoutPhaseNumber}>
-                      PHASE 2
+                      {t('home.phase')} 2
                     </Text>
 
                     <Text style={styles.workoutPhaseTitle}>
-                      Main workout
+                      {t('home.mainWorkout')}
                     </Text>
                   </View>
 
                   <View style={styles.exerciseCountBadge}>
                     <Text style={styles.exerciseCountText}>
                       {(workout.main_workout || []).length}
-                      {' exercises'}
+                      {' ' + t('home.exercises')}
                     </Text>
                   </View>
                 </View>
@@ -1526,13 +1497,8 @@ export default function HomeScreen({
                   >
                     <Text style={styles.expandButtonText}>
                       {workoutExpanded
-                        ? 'Show fewer exercises ↑'
-                        : `View all ${
-                            (
-                              workout.main_workout ||
-                              []
-                            ).length
-                          } exercises ↓`}
+                        ? t('home.showFewerEx')
+                        : t('home.viewAllEx', { count: (workout.main_workout || []).length })}
                     </Text>
                   </TouchableOpacity>
                 ) : null}
@@ -1550,11 +1516,11 @@ export default function HomeScreen({
 
                   <View style={{ flex: 1 }}>
                     <Text style={styles.workoutPhaseNumber}>
-                      PHASE 3
+                      {t('home.phase')} 3
                     </Text>
 
                     <Text style={styles.workoutPhaseTitle}>
-                      Cool-down
+                      {t('home.cooldown')}
                     </Text>
                   </View>
                 </View>
@@ -1573,7 +1539,7 @@ export default function HomeScreen({
                   </Text>
 
                   <Text style={styles.aiReasonTitle}>
-                    Why Shifa chose this workout
+                    {t('home.whyWorkout')}
                   </Text>
                 </View>
 
@@ -1595,7 +1561,7 @@ export default function HomeScreen({
               }}
             >
               <Text style={styles.primaryButtonText}>
-                Start today’s workout →
+                {t('home.startWorkout') + (isRTL ? ' ←' : ' →')}
               </Text>
             </TouchableOpacity>
           </View>
@@ -1606,11 +1572,11 @@ export default function HomeScreen({
             </Text>
 
             <Text style={styles.emptyTitle}>
-              No workout recommendation yet
+              {t('home.noWorkout')}
             </Text>
 
             <Text style={styles.emptyText}>
-              Complete your profile or daily check-in to receive a personalized workout.
+              {t('home.noWorkoutDesc')}
             </Text>
           </View>
         )}
@@ -1626,7 +1592,7 @@ export default function HomeScreen({
                 </Text>
 
                 <Text style={styles.cardSubtitle}>
-                  Personalized ideas based on your profile, goal and recent activity
+                  {t('home.mealIdeasDesc')}
                 </Text>
               </View>
 
@@ -1642,15 +1608,11 @@ export default function HomeScreen({
 
               <View style={{ flex: 1 }}>
                 <Text style={styles.mealPlanSummaryTitle}>
-                  Shifa prepared {allMeals.length}{' '}
-                  meal recommendation
-                  {allMeals.length === 1
-                    ? ''
-                    : 's'} for you
+                  {t('home.shifaPrepared', { count: allMeals.length })}
                 </Text>
 
                 <Text style={styles.mealPlanSummaryText}>
-                  Choose one or combine the ideas according to your day.
+                  {t('home.mealChoose')}
                 </Text>
               </View>
             </View>
@@ -1672,7 +1634,7 @@ export default function HomeScreen({
 
                   <View style={{ flex: 1 }}>
                     <Text style={styles.mealTypeLabel}>
-                      MEAL IDEA {index + 1}
+                      {t('home.mealIdea')} {index + 1}
                     </Text>
 
                     <Text style={styles.fullMealTitle}>
@@ -1684,7 +1646,7 @@ export default function HomeScreen({
 
                   <View style={styles.mealAiPill}>
                     <Text style={styles.mealAiPillText}>
-                      ✨ Meal
+                      {'✨ ' + t('home.mealBadge')}
                     </Text>
                   </View>
                 </View>
@@ -1692,7 +1654,7 @@ export default function HomeScreen({
                 {meal.recommendation ? (
                   <View style={styles.mealRecommendationBox}>
                     <Text style={styles.mealRecommendationLabel}>
-                      🍴 Recommendation
+                      {'🍴 ' + t('home.recommendation')}
                     </Text>
 
                     <Text style={styles.mealRecommendationText}>
@@ -1704,7 +1666,7 @@ export default function HomeScreen({
                 {meal.reason ? (
                   <View style={styles.mealReasonBox}>
                     <Text style={styles.mealReasonTitle}>
-                      🧠 Why it fits your plan
+                      {'🧠 ' + t('home.whyFits')}
                     </Text>
 
                     <Text style={styles.mealReasonText}>
@@ -1726,8 +1688,8 @@ export default function HomeScreen({
               >
                 <Text style={styles.mealsExpandButtonText}>
                   {mealsExpanded
-                    ? 'Show fewer meal ideas ↑'
-                    : `View all ${allMeals.length} meal recommendations ↓`}
+                    ? t('home.showFewerMeals')
+                    : t('home.viewAllMeals', { count: allMeals.length })}
                 </Text>
               </TouchableOpacity>
             ) : null}
@@ -1739,11 +1701,11 @@ export default function HomeScreen({
             </Text>
 
             <Text style={styles.emptyTitle}>
-              No meal recommendation yet
+              {t('home.noMeals')}
             </Text>
 
             <Text style={styles.emptyText}>
-              Complete your profile to receive personalized meal ideas.
+              {t('home.noMealsDesc')}
             </Text>
           </View>
         )}
@@ -1981,7 +1943,7 @@ export default function HomeScreen({
                 {loyaltyProgress?.current_level ||
                   loyalty?.level ||
                   'Bronze'}{' '}
-                member
+                {t('home.member')}
               </Text>
 
               <Text style={styles.loyaltyPoints}>
@@ -2022,7 +1984,7 @@ export default function HomeScreen({
           <View style={styles.loyaltyProgressRow}>
             <Text style={styles.supportText}>
               {loyaltyProgress?.next_level
-                ? `${loyaltyProgress.points_to_next_level} points to ${loyaltyProgress.next_level}`
+                ? t('rewards.pointsTo', { points: loyaltyProgress.points_to_next_level, level: loyaltyProgress.next_level })
                 : loyaltyProgress
                   ? 'Highest loyalty level reached 🏆'
                   : 'Loyalty details are temporarily unavailable.'}
@@ -2103,16 +2065,16 @@ export default function HomeScreen({
 
                 <View style={{ flex: 1 }}>
                   <Text style={styles.earningAction}>
-                    Explore a recommended product
+                    {t('home.exploreProduct')}
                   </Text>
 
                   <Text style={styles.earningDescription}>
-                    Some AI-selected products provide bonus loyalty points
+                    {t('home.bonusDesc')}
                   </Text>
                 </View>
 
                 <Text style={styles.earningPoints}>
-                  Bonus
+                  {t('home.bonus')}
                 </Text>
               </View>
             ) : null}
@@ -2136,8 +2098,7 @@ export default function HomeScreen({
                 styles.sectionSubtitle
               }
             >
-              Products matched to your
-              interests and profile
+              {t('home.productsDesc')}
             </Text>
           </View>
 
@@ -2173,7 +2134,7 @@ export default function HomeScreen({
                 styles.emptyTitle
               }
             >
-              No product match today
+              {t('home.noProducts')}
             </Text>
 
             <Text
@@ -2181,9 +2142,7 @@ export default function HomeScreen({
                 styles.emptyText
               }
             >
-              Your meal and workout
-              plan are still
-              personalized for you.
+              {t('home.noProductsDesc')}
             </Text>
           </View>
         ) : (
@@ -2259,7 +2218,7 @@ export default function HomeScreen({
                   >
                     {product.price
                       ? `${product.price} ${product.currency}`
-                      : 'View product'}
+                      : t('home.viewProduct')}
                   </Text>
 
                   <View
@@ -2335,7 +2294,7 @@ export default function HomeScreen({
                   styles.safetyTitle
                 }
               >
-                Safety information
+                {t('home.safety')}
               </Text>
 
               <Text
@@ -2343,12 +2302,9 @@ export default function HomeScreen({
                   styles.safetyText
                 }
               >
-                {warnings.length}{' '}
-                recommendation
                 {warnings.length === 1
-                  ? ''
-                  : 's'}{' '}
-                to review
+                  ? t('home.safetyNote1')
+                  : t('home.safetyNoteN', { count: warnings.length })}
               </Text>
             </View>
 
@@ -2380,9 +2336,7 @@ export default function HomeScreen({
                 styles.sectionSubtitle
               }
             >
-              Your latest tracked
-              signals and weekly
-              trends
+              {t('home.dashboardDesc')}
             </Text>
           </View>
         </View>
@@ -2431,7 +2385,7 @@ export default function HomeScreen({
                 ? `${weeklyChange} kg`
                 : '—'
             }
-            label="weekly trend"
+            label={t("home.weeklyTrend")}
           />
         </View>
 
@@ -2452,8 +2406,8 @@ export default function HomeScreen({
             }
           >
             {dashboardExpanded
-              ? 'Hide detailed graphs'
-              : 'View detailed graphs'}
+              ? t('home.hideGraphs')
+              : t('home.viewGraphs')}
           </Text>
 
           <Text
@@ -2496,7 +2450,7 @@ export default function HomeScreen({
                     styles.graphSubtitle
                   }
                 >
-                  Last 7 days
+                  {t('home.last7')}
                 </Text>
               </View>
 
@@ -2545,7 +2499,7 @@ export default function HomeScreen({
                     styles.graphSubtitle
                   }
                 >
-                  Weight history
+                  {t('home.weightHistory')}
                 </Text>
               </View>
 
@@ -2577,7 +2531,7 @@ export default function HomeScreen({
                     styles.graphSubtitle
                   }
                 >
-                  Daily score
+                  {t('home.dailyScore')}
                 </Text>
               </View>
 
@@ -2641,8 +2595,7 @@ export default function HomeScreen({
                 styles.sectionSubtitle
               }
             >
-              Continue your wellness
-              journey
+              {t('home.quickDesc')}
             </Text>
           </View>
         </View>
@@ -2743,7 +2696,7 @@ export default function HomeScreen({
 
               {item.isWeightGoal && !hasWeightGoal ? (
                 <Text style={styles.quickActionRemaining}>
-                  Add your target weight
+                  {t('home.addTarget')}
                 </Text>
               ) : null}
             </TouchableOpacity>
@@ -2775,8 +2728,7 @@ export default function HomeScreen({
                       .sectionSubtitle
                   }
                 >
-                  Real milestones from
-                  your activity
+                  {t('home.achDesc')}
                 </Text>
               </View>
             </View>
@@ -2838,7 +2790,7 @@ export default function HomeScreen({
             <Text
               style={styles.sectionTitle}
             >
-              Your profile
+              {t('home.yourProfile')}
             </Text>
 
             <Text
@@ -2846,8 +2798,7 @@ export default function HomeScreen({
                 styles.sectionSubtitle
               }
             >
-              Data used for your
-              personalization
+              {t('home.profileDesc')}
             </Text>
           </View>
 
@@ -2861,7 +2812,7 @@ export default function HomeScreen({
             <Text
               style={styles.seeAll}
             >
-              Edit →
+              {t('profile.editProfile') + (isRTL ? ' ←' : ' →')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -2872,21 +2823,19 @@ export default function HomeScreen({
           <MetricCard
             emoji="⚖️"
             value={`${profile?.weight || '—'}${profile?.weight_unit || 'kg'}`}
-            label="weight"
+            label={t("home.weight")}
           />
 
           <MetricCard
             emoji="📏"
             value={`${profile?.height || '—'}${profile?.height_unit || 'cm'}`}
-            label="height"
+            label={t("home.height")}
           />
 
           <MetricCard
             emoji="🎯"
-            value={formatLabel(
-              mainGoal
-            )}
-            label="main goal"
+            value={formatLabel(mainGoal, t)}
+            label={t("home.mainGoal")}
             accent
           />
         </View>
@@ -2949,8 +2898,7 @@ export default function HomeScreen({
                       .modalSubtitle
                   }
                 >
-                  Help Shifa understand
-                  your day
+                  {t('home.checkinHelp')}
                 </Text>
               </View>
 
@@ -3147,8 +3095,7 @@ export default function HomeScreen({
                       .modalSubtitle
                   }
                 >
-                  Personalized product
-                  insight
+                  {t('home.productInsight')}
                 </Text>
               </View>
 
@@ -3181,7 +3128,7 @@ export default function HomeScreen({
                   styles.modalSectionTitle
                 }
               >
-                 Shifa match
+                {t('home.matchBadge')}
               </Text>
 
               <Text
@@ -3341,9 +3288,7 @@ export default function HomeScreen({
                       .modalSubtitle
                   }
                 >
-                  Important guidance
-                  for your
-                  recommendations
+                  {t('home.safetyDesc')}
                 </Text>
               </View>
 
