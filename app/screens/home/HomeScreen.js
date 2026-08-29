@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
   Modal,
   ScrollView,
   StyleSheet,
@@ -449,47 +450,40 @@ export default function HomeScreen({
         const recommendationData =
           JSON.parse(rawRecommendation);
 
+        const { data: dbProducts } = await supabase
+          .from('products')
+          .select('name, image_url');
+
+        const findDbImage = (productName) => {
+          if (!dbProducts || !productName) return null;
+          const match = dbProducts.find(p =>
+            p.name?.toLowerCase().includes(productName.toLowerCase()) ||
+            productName.toLowerCase().includes(p.name?.toLowerCase())
+          );
+          return match?.image_url || null;
+        };
+
         const mappedProducts = (
           recommendationData
             .recommended_products || []
-        ).map((product, index) => ({
-          id: `${
+        ).map((product, index) => {
+          const name =
             product.product ||
             product.name ||
-            'product'
-          }-${index}`,
-
-          name:
-            product.product ||
-            product.name ||
-            'Recommended product',
-
-          image_emoji:
-            product.image_emoji || '🌿',
-
-          price:
-            product.offer?.new_price ??
-            product.price ??
-            '',
-
-          currency:
-            product.currency || 'TND',
-
-          reason:
-            product.reason || '',
-
-          category:
-            product.category ||
-            'Shifa match',
-
-          benefits:
-            product.benefits || [],
-
-          loyalty:
-            product
-              .loyalty_recommendation ||
-            null,
-        }));
+            'Recommended product';
+          return {
+            id: `${name}-${index}`,
+            name,
+            image_emoji: product.image_emoji || '🌿',
+            image_url: findDbImage(name) || product.image_url || null,
+            price: product.offer?.new_price ?? product.price ?? '',
+            currency: product.currency || 'TND',
+            reason: product.reason || '',
+            category: product.category || 'Shifa match',
+            benefits: product.benefits || [],
+            loyalty: product.loyalty_recommendation || null,
+          };
+        });
 
         setProducts(mappedProducts);
 
@@ -2194,20 +2188,27 @@ export default function HomeScreen({
                           .productEmojiCircle
                       }
                     >
-                      <Text
-                        style={
-                          styles
-                            .productEmoji
-                        }
-                      >
-                        {
-                          product
-                            .image_emoji
-                        }
-                      </Text>
+                      {product.image_url ? (
+                        <Image
+                          source={{ uri: product.image_url }}
+                          style={styles.productImage}
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <Text
+                          style={
+                            styles
+                              .productEmoji
+                          }
+                        >
+                          {
+                            product
+                              .image_emoji
+                          }
+                        </Text>
+                      )}
                     </View>
 
-                    <AiBadge text={t("home.matchBadge")} />
                   </View>
 
                   <Text
@@ -2229,23 +2230,6 @@ export default function HomeScreen({
                       : t('home.viewProduct')}
                   </Text>
 
-                  <View
-                    style={
-                      styles.categoryPill
-                    }
-                  >
-                    <Text
-                      style={
-                        styles
-                          .categoryPillText
-                      }
-                      numberOfLines={1}
-                    >
-                      {
-                        product.category
-                      }
-                    </Text>
-                  </View>
 
                   {product.loyalty ? (
                     <View style={styles.productRewardBox}>
@@ -4189,10 +4173,11 @@ const styles = StyleSheet.create({
   },
 
   productCard: {
-    width: 178,
+    width: 160,
     borderRadius: 20,
     backgroundColor: '#FFFFFF',
-    padding: 15,
+    padding: 12,
+    overflow: 'hidden',
   },
 
   productTopRow: {
@@ -4203,11 +4188,17 @@ const styles = StyleSheet.create({
     gap: 8,
   },
 
+  productImage: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 15,
+  },
   productEmojiCircle: {
-    width: 54,
-    height: 54,
-    borderRadius: 18,
+    width: 130,
+    height: 130,
+    borderRadius: 14,
     backgroundColor: '#E5F8F2',
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -4218,18 +4209,20 @@ const styles = StyleSheet.create({
 
   productName: {
     color: '#1C1C1E',
-    fontSize: 14,
-    lineHeight: 18,
-    fontWeight: '900',
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '700',
+    width: '100%',
     marginTop: 12,
     minHeight: 36,
   },
 
   productPrice: {
     color: '#00A77B',
-    fontSize: 17,
-    fontWeight: '900',
+    fontSize: 15,
+    fontWeight: '700',
     marginTop: 7,
+    flexShrink: 1,
   },
 
   categoryPill: {
@@ -4245,7 +4238,8 @@ const styles = StyleSheet.create({
     color: '#727272',
     fontSize: 9,
     fontWeight: '700',
-    maxWidth: 135,
+    maxWidth: 120,
+    flexWrap: 'wrap',
   },
 
   productRewardBox: {
