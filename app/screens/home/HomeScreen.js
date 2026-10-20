@@ -294,6 +294,9 @@ export default function HomeScreen({
   const [loading, setLoading] =
     useState(true);
 
+  const [recLoading, setRecLoading] =
+    useState(true);
+
   const [
     checkInVisible,
     setCheckInVisible,
@@ -333,7 +336,8 @@ export default function HomeScreen({
       feeling: '',
       exercise: '',
     });
-
+  const [dailySummary, setDailySummary] =
+    useState(null);
   const [aiTip, setAiTip] =
     useState('');
 
@@ -378,81 +382,51 @@ export default function HomeScreen({
 
       setProfile(profileData);
       setLoyalty(loyaltyData);
-      
+      setLoading(false); // Show home immediately
 
+      fetchRecommendations(user.id, profileData); // background, non-blocking
+
+    } catch (error) {
+      console.log('HOME FETCH ERROR:', error);
+      setMeals(FALLBACK_MEALS);
+      setAiTip('Stay consistent with your wellness goals today!');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+
+  const fetchRecommendations = async (userId, profileData) => {
+    setRecLoading(true);
+    try {
       // =========================
       // RECOMMENDATION AGENT
       // =========================
-
       try {
-        const recommendationResponse =
-          await fetch(
-            `${API_URL}/recommend`,
-            {
-              method: 'POST',
+        const recommendationResponse = await fetch(`${API_URL}/recommend`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            user_id: userId,
+            age: Number(profileData?.age) || 0,
+            weight: Number(profileData?.weight) || 0,
+            height: Number(profileData?.height) || 0,
+            sex: profileData?.sex || '',
+            goals: normalizeGoals(profileData?.goals),
+            medical_conditions: profileData?.medical_conditions || [],
+            language: profileData?.language || 'ar',
+            activity_info: profileData?.activity_level || '',
+          }),
+        });
 
-              headers: {
-                'Content-Type':
-                  'application/json',
-              },
-
-              body: JSON.stringify({
-                user_id: user.id,
-
-                age:
-                  Number(
-                    profileData?.age
-                  ) || 0,
-
-                weight:
-                  Number(
-                    profileData?.weight
-                  ) || 0,
-
-                height:
-                  Number(
-                    profileData?.height
-                  ) || 0,
-
-                sex:
-                  profileData?.sex || '',
-
-                goals: normalizeGoals(
-                  profileData?.goals
-                ),
-
-                medical_conditions:
-                  profileData
-                    ?.medical_conditions ||
-                  [],
-
-                language:
-                  profileData?.language ||
-                  'ar',
-
-                activity_info:
-                  profileData
-                    ?.activity_level ||
-                  '',
-              }),
-            }
-          );
-
-        const rawRecommendation =
-          await recommendationResponse.text();
-
+        const rawRecommendation = await recommendationResponse.text();
         if (!recommendationResponse.ok) {
-          throw new Error(
-            `Recommend API failed (${recommendationResponse.status}): ${rawRecommendation}`
-          );
+          throw new Error(`Recommend API failed (${recommendationResponse.status}): ${rawRecommendation}`);
         }
 
-        const recommendationData =
-          JSON.parse(rawRecommendation);
+        const recommendationData = JSON.parse(rawRecommendation);
 
-        const { data: dbProducts } = await supabase
-          .from('products')
-          .select('name, image_url');
+        const { data: dbProducts } = await supabase.from('products').select('name, image_url');
 
         const findDbImage = (productName) => {
           if (!dbProducts || !productName) return null;
@@ -463,14 +437,8 @@ export default function HomeScreen({
           return match?.image_url || null;
         };
 
-        const mappedProducts = (
-          recommendationData
-            .recommended_products || []
-        ).map((product, index) => {
-          const name =
-            product.product ||
-            product.name ||
-            'Recommended product';
+        const mappedProducts = (recommendationData.recommended_products || []).map((product, index) => {
+          const name = product.product || product.name || 'Recommended product';
           return {
             id: `${name}-${index}`,
             name,
@@ -486,109 +454,39 @@ export default function HomeScreen({
         });
 
         setProducts(mappedProducts);
-
-        setMeals(
-          recommendationData
-            .meal_recommendations?.length
-            ? recommendationData
-                .meal_recommendations
-            : FALLBACK_MEALS
-        );
-
-        setExercises(
-          recommendationData
-            .exercise_recommendations ||
-            []
-        );
-
-        setDailyActions(
-          recommendationData
-            .daily_actions || []
-        );
-
-        setWarnings(
-          recommendationData.warnings ||
-            []
-        );
-
-        setPriorityFocus(
-          recommendationData
-            .priority_focus || ''
-        );
-
-        setProfileSummary(
-          recommendationData
-            .profile_summary || null
-        );
-
-        setAiTip(
-          recommendationData
-            .motivation_message ||
-            recommendationData
-              .behavioral_insight ||
-            'Stay consistent with your wellness goals today!'
-        );
+        setMeals(recommendationData.meal_recommendations?.length ? recommendationData.meal_recommendations : FALLBACK_MEALS);
+        setExercises(recommendationData.exercise_recommendations || []);
+        setDailyActions(recommendationData.daily_actions || []);
+        setWarnings(recommendationData.warnings || []);
+        setPriorityFocus(recommendationData.priority_focus || '');
+        setProfileSummary(recommendationData.profile_summary || null);
+        setAiTip(recommendationData.motivation_message || recommendationData.behavioral_insight || 'Stay consistent with your wellness goals today!');
       } catch (recommendationError) {
-        console.log(
-          'RECOMMEND ERROR:',
-          recommendationError
-        );
-
+        console.log('RECOMMEND ERROR:', recommendationError);
         setProducts([]);
         setMeals(FALLBACK_MEALS);
         setExercises([]);
         setDailyActions([]);
         setWarnings([]);
-
-        setAiTip(
-          'Your personalized plan is temporarily unavailable.'
-        );
+        setAiTip('Your personalized plan is temporarily unavailable.');
       }
-
 
       // =========================
       // DASHBOARD
       // =========================
-
       try {
-        const dashboardResponse =
-          await fetch(
-            `${API_URL}/dashboard/${user.id}`
-          );
-
-        const rawDashboard =
-          await dashboardResponse.text();
-
+        const dashboardResponse = await fetch(`${API_URL}/dashboard/${userId}`);
+        const rawDashboard = await dashboardResponse.text();
         if (!dashboardResponse.ok) {
-          throw new Error(
-            `Dashboard API failed (${dashboardResponse.status}): ${rawDashboard}`
-          );
+          throw new Error(`Dashboard API failed (${dashboardResponse.status}): ${rawDashboard}`);
         }
-
-        setDashboard(
-          JSON.parse(rawDashboard)
-        );
+        setDashboard(JSON.parse(rawDashboard));
       } catch (dashboardError) {
-        console.log(
-          'DASHBOARD ERROR:',
-          dashboardError
-        );
-
+        console.log('DASHBOARD ERROR:', dashboardError);
         setDashboard(null);
       }
-    } catch (error) {
-      console.log(
-        'HOME FETCH ERROR:',
-        error
-      );
-
-      setMeals(FALLBACK_MEALS);
-
-      setAiTip(
-        'Stay consistent with your wellness goals today!'
-      );
     } finally {
-      setLoading(false);
+      setRecLoading(false);
     }
   };
 
@@ -713,6 +611,7 @@ export default function HomeScreen({
         checkinData.current_checkin ||
           checkinData
       );
+      setDailySummary(checkinData.daily_summary || null);
 
       setCheckInVisible(false);
 
@@ -873,22 +772,22 @@ export default function HomeScreen({
 
 
   const caloriesIn =
-    energy.estimated_calories_in ??
+    dailySummary?.calories_in ??
     latestCalories?.calories_in ??
+    energy.estimated_calories_in ??
     null;
 
   const caloriesBurned =
-    energy
-      .estimated_calories_burned ??
-    energy
-      .estimated_total_calories_burned ??
-    latestCalories
-      ?.calories_burned ??
+    dailySummary?.total_calories_burned ??
+    latestCalories?.calories_burned ??
+    energy.estimated_total_calories_burned ??
+    energy.estimated_calories_burned ??
     null;
 
   const netCalories =
-    energy.estimated_net_calories ??
+    dailySummary?.net_calories ??
     latestCalories?.net_calories ??
+    energy.estimated_net_calories ??
     null;
 
   const steps =
@@ -1161,8 +1060,7 @@ export default function HomeScreen({
    
         
 
-        {/* MEDIA CAROUSEL */}
-        <MediaCarousel />
+
 
         {/* DAILY QUIZ */}
         <DailyQuiz />
@@ -1232,7 +1130,8 @@ export default function HomeScreen({
                     styles.cardTitle
                   }
                 >
-                  📊 Today’s check-in
+                  {'📊 ' + t('home.todayCheckin')}
+
                 </Text>
 
                 <Text
@@ -1261,7 +1160,7 @@ export default function HomeScreen({
                       )
                     : '—'
                 }
-                label="kcal eaten"
+                label={t('home.caloriesEaten')}
               />
 
               <MetricCard
@@ -1274,7 +1173,8 @@ export default function HomeScreen({
                       )
                     : '—'
                 }
-                label="kcal burned"
+                label={t('home.caloriesBurned')}
+
               />
 
               <MetricCard
@@ -1286,7 +1186,7 @@ export default function HomeScreen({
                       )
                     : '—'
                 }
-                label="kcal balance"
+                label={t('home.calorieBalance')}
               />
             </View>
 
@@ -1711,378 +1611,6 @@ export default function HomeScreen({
             </Text>
           </View>
         )}
-        
-
-        {/* DAILY AI ACTIONS */}
-
-        {dailyActions.length > 0 ? (
-          <View style={styles.actionsCard}>
-            <View style={styles.cardHeader}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>
-                  {'✅ ' + t('home.todayActions')}
-                </Text>
-
-                <Text style={styles.cardSubtitle}>
-                  {t('home.actionsSubtitle')}
-                </Text>
-              </View>
-
-              <AiBadge text={t("home.actionsBadge")} />
-            </View>
-
-            {dailyActions.map((item, index) => {
-              const actionText =
-                typeof item === 'string'
-                  ? item
-                  : item.action;
-
-              const reasonText =
-                typeof item === 'string'
-                  ? ''
-                  : item.reason;
-
-              return (
-                <View
-                  key={`${actionText}-${index}`}
-                  style={styles.actionItem}
-                >
-                  <View style={styles.actionNumber}>
-                    <Text style={styles.actionNumberText}>
-                      {index + 1}
-                    </Text>
-                  </View>
-
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.actionText}>
-                      {actionText}
-                    </Text>
-
-                    {reasonText ? (
-                      <Text style={styles.actionReason}>
-                        ✨ {reasonText}
-                      </Text>
-                    ) : null}
-                  </View>
-                </View>
-              );
-            })}
-          </View>
-        ) : null}
-
-        {/* WEEKLY SUMMARY */}
-
-        {(weeklySummary ||
-          weeklyMetrics) && (
-          <View
-            style={
-              styles.weeklyCard
-            }
-          >
-            <View
-              style={
-                styles.cardHeader
-              }
-            >
-              <View style={{ flex: 1 }}>
-                <Text
-                  style={
-                    styles.cardTitle
-                  }
-                >
-                  {'✨ ' + t('home.yourWeek')}
-                </Text>
-
-                <Text
-                  style={
-                    styles.cardSubtitle
-                  }
-                >
-                  {t('home.weekTrends')}
-                </Text>
-              </View>
-
-              <AiBadge text={t("home.weeklyInsight")} />
-            </View>
-
-            <View
-              style={
-                styles.weeklyStatsRow
-              }
-            >
-              <View
-                style={
-                  styles.weeklyStat
-                }
-              >
-                <Text
-                  style={
-                    styles
-                      .weeklyStatValue
-                  }
-                >
-                  {weeklyMetrics
-                    ?.current_checkin_days ??
-                    0}
-                </Text>
-
-                <Text
-                  style={
-                    styles
-                      .weeklyStatLabel
-                  }
-                >
-                  {t('home.activeDays')}
-                </Text>
-              </View>
-
-              <View
-                style={
-                  styles.weeklyStat
-                }
-              >
-                <Text
-                  style={
-                    styles
-                      .weeklyStatValue
-                  }
-                >
-                  {weeklyMetrics
-                    ?.activity_change_percent !==
-                    null &&
-                  weeklyMetrics
-                    ?.activity_change_percent !==
-                    undefined
-                    ? `${
-                        weeklyMetrics
-                          .activity_change_percent >
-                        0
-                          ? '+'
-                          : ''
-                      }${
-                        weeklyMetrics
-                          .activity_change_percent
-                      }%`
-                    : '—'}
-                </Text>
-
-                <Text
-                  style={
-                    styles
-                      .weeklyStatLabel
-                  }
-                >
-                  {t('home.activityChange')}
-                </Text>
-              </View>
-
-              <View
-                style={
-                  styles.weeklyStat
-                }
-              >
-                <Text
-                  style={
-                    styles
-                      .weeklyStatValue
-                  }
-                >
-                  {weeklyMetrics
-                    ?.current_sugar_days ??
-                    0}
-                </Text>
-
-                <Text
-                  style={
-                    styles
-                      .weeklyStatLabel
-                  }
-                >
-                  {t('home.sugarDays')}
-                </Text>
-              </View>
-            </View>
-
-            {weeklySummary ? (
-              <View
-                style={
-                  styles.weeklyInsightBox
-                }
-              >
-                <Text
-                  style={
-                    styles
-                      .weeklyInsightTitle
-                  }
-                >
-                  {'🤖 ' + t('home.shifaInsight')}
-                </Text>
-
-                <Text
-                  style={
-                    styles
-                      .weeklyInsightText
-                  }
-                >
-                  {weeklySummary}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-        )}
-
-
-        {/* AI LOYALTY COACH */}
-
-        <View style={styles.loyaltyCard}>
-          <View style={styles.loyaltyTop}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.loyaltyCoachLabel}>
-                {'⭐ ' + t('home.loyaltyCoach')}
-              </Text>
-
-              <Text style={styles.loyaltyLevel}>
-                {loyaltyProgress?.current_level ||
-                  loyalty?.level ||
-                  'Bronze'}{' '}
-                {t('home.member')}
-              </Text>
-
-              <Text style={styles.loyaltyPoints}>
-                {points} pts
-              </Text>
-            </View>
-
-            <TouchableOpacity
-              style={styles.secondaryButton}
-              onPress={() =>
-                navigation.navigate(
-                  'Rewards'
-                )
-              }
-            >
-              <Text style={styles.secondaryButtonText}>
-                {t('profile.viewRewards') + (isRTL ? ' ←' : ' →')}
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.progressTrack}>
-            <View
-              style={[
-                styles.progressFill,
-                {
-                  width:
-                    `${clampPercent(
-                      loyaltyProgress
-                        ?.progress_percent ||
-                        0
-                    )}%`,
-                },
-              ]}
-            />
-          </View>
-
-          <View style={styles.loyaltyProgressRow}>
-            <Text style={styles.supportText}>
-              {loyaltyProgress?.next_level
-                ? t('rewards.pointsTo', { points: loyaltyProgress.points_to_next_level, level: loyaltyProgress.next_level })
-                : loyaltyProgress
-                  ? 'Highest loyalty level reached 🏆'
-                  : 'Loyalty details are temporarily unavailable.'}
-            </Text>
-
-            {loyaltyProgress?.progress_percent !==
-              null &&
-            loyaltyProgress?.progress_percent !==
-              undefined ? (
-              <Text style={styles.loyaltyProgressPercent}>
-                {Math.round(
-                  loyaltyProgress.progress_percent
-                )}
-                %
-              </Text>
-            ) : null}        
-          </View>
-
-          {loyaltyMessageVisible &&
-          loyaltyMessage ? (
-            <View style={styles.loyaltyMessageBox}>
-              <View style={styles.loyaltyMessageHeader}>
-                <Text style={styles.loyaltyMessageEmoji}>
-                  🤖
-                </Text>
-
-                <Text style={styles.loyaltyMessageTitle}>
-                  {t('home.loyaltyInsight')}
-                </Text>
-              </View>
-
-              <Text style={styles.loyaltyMessageText}>
-                {loyaltyMessage}
-              </Text>
-            </View>
-          ) : null}
-
-          <View style={styles.earningOpportunities}>
-            <Text style={styles.earningTitle}>
-              {'✨ ' + t('home.earningOpportunities')}
-            </Text>
-
-            <View style={styles.earningRow}>
-              <View style={styles.earningIconBox}>
-                <Text style={styles.earningEmoji}>
-                  📋
-                </Text>
-              </View>
-
-              <View style={{ flex: 1 }}>
-                <Text style={styles.earningAction}>
-                  {t('home.earnCheckin')}
-                </Text>
-
-                <Text style={styles.earningDescription}>
-                  {t('home.earnCheckinDesc')}
-                </Text>
-              </View>
-
-              <Text style={styles.earningPoints}>
-                +10 pts
-              </Text>
-            </View>
-
-            {products.some(
-              product =>
-                Number(
-                  product.loyalty
-                    ?.reward_points || 0
-                ) > 0
-            ) ? (
-              <View style={styles.earningRow}>
-                <View style={styles.earningIconBox}>
-                  <Text style={styles.earningEmoji}>
-                    🎁
-                  </Text>
-                </View>
-
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.earningAction}>
-                    {t('home.exploreProduct')}
-                  </Text>
-
-                  <Text style={styles.earningDescription}>
-                    {t('home.bonusDesc')}
-                  </Text>
-                </View>
-
-                <Text style={styles.earningPoints}>
-                  {t('home.bonus')}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-        </View>
-
         {/* PRODUCTS */}
 
         <View
@@ -2119,7 +1647,18 @@ export default function HomeScreen({
           </TouchableOpacity>
         </View>
 
-        {products.length === 0 ? (
+        {recLoading ? (
+          <View style={[styles.emptyCard, { alignItems: 'center', paddingVertical: 28 }]}>
+            <ActivityIndicator size="small" color="#1D9E75" />
+            <Text style={[styles.emptyText, { marginTop: 12, color: '#1D9E75', fontWeight: '600' }]}>
+              {profile?.language === 'ar'
+                ? '✨ شفاء تُعِدّ توصياتك اليوم...'
+                : profile?.language === 'fr'
+                ? '✨ Shifa prépare vos recommandations...'
+                : '✨ Shifa is preparing your recommendations...'}
+            </Text>
+          </View>
+        ) : products.length === 0 ? (
           <View
             style={styles.emptyCard}
           >
@@ -2257,6 +1796,134 @@ export default function HomeScreen({
             })}
           </ScrollView>
         )}
+
+        {/* DAILY AI ACTIONS */}
+
+        {dailyActions.length > 0 ? (
+          <View style={styles.actionsCard}>
+            <View style={styles.cardHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>
+                  {'✅ ' + t('home.todayActions')}
+                </Text>
+
+                <Text style={styles.cardSubtitle}>
+                  {t('home.actionsSubtitle')}
+                </Text>
+              </View>
+
+              <AiBadge text={t("home.actionsBadge")} />
+            </View>
+
+            {dailyActions.map((item, index) => {
+              const actionText =
+                typeof item === 'string'
+                  ? item
+                  : item.action;
+
+              const reasonText =
+                typeof item === 'string'
+                  ? ''
+                  : item.reason;
+
+              return (
+                <View
+                  key={`${actionText}-${index}`}
+                  style={styles.actionItem}
+                >
+                  <View style={styles.actionNumber}>
+                    <Text style={styles.actionNumberText}>
+                      {index + 1}
+                    </Text>
+                  </View>
+
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.actionText}>
+                      {actionText}
+                    </Text>
+
+                    {reasonText ? (
+                      <Text style={styles.actionReason}>
+                        ✨ {reasonText}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        ) : null}
+
+        {/* WEEKLY SUMMARY */}
+
+        {(weeklySummary ||
+          weeklyMetrics) && (
+          <View
+            style={
+              styles.weeklyCard
+            }
+          >
+            <View
+              style={
+                styles.cardHeader
+              }
+            >
+              <View style={{ flex: 1 }}>
+                <Text
+                  style={
+                    styles.cardTitle
+                  }
+                >
+                  {'✨ ' + t('home.yourWeek')}
+                </Text>
+
+                <Text
+                  style={
+                    styles.cardSubtitle
+                  }
+                >
+                  {t('home.weekTrends')}
+                </Text>
+              </View>
+
+              <AiBadge text={t("home.weeklyInsight")} />
+            </View>
+
+     
+            {weeklySummary ? (
+              <View
+                style={
+                  styles.weeklyInsightBox
+                }
+              >
+                <Text
+                  style={
+                    styles
+                      .weeklyInsightTitle
+                  }
+                >
+                  {'🤖 ' + t('home.shifaInsight')}
+                </Text>
+
+                <Text
+                  style={
+                    styles
+                      .weeklyInsightText
+                  }
+                >
+                  {weeklySummary}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        )}
+
+
+
+    
+        {/* MEDIA CAROUSEL */}
+        <MediaCarousel />
+
 
 
         {/* SAFETY */}
@@ -2594,11 +2261,7 @@ export default function HomeScreen({
 
         <View style={styles.quickActions}>
           {[
-            {
-              emoji: '🤖',
-              label: t('home.askShifa'),
-              route: 'Chat',
-            },
+
             {
               emoji: '📸',
               label: t('home.scanMeal'),
@@ -2609,11 +2272,7 @@ export default function HomeScreen({
               label: t('home.steps'),
               route: 'Steps',
             },
-            {
-              emoji: '📖',
-              label: t('home.journal'),
-              route: 'Journal',
-            },
+
             {
               emoji: '🎯',
               label: hasWeightGoal
@@ -2695,84 +2354,7 @@ export default function HomeScreen({
           ))}
         </View>
 
-        {/* ACHIEVEMENTS */}
-
-        {visibleAchievements.length >
-        0 ? (
-          <>
-            <View
-              style={
-                styles.sectionHeader
-              }
-            >
-              <View>
-                <Text
-                  style={
-                    styles.sectionTitle
-                  }
-                >
-                  🏆 Achievements
-                </Text>
-
-                <Text
-                  style={
-                    styles
-                      .sectionSubtitle
-                  }
-                >
-                  {t('home.achDesc')}
-                </Text>
-              </View>
-            </View>
-
-            <View
-              style={
-                styles.achievementsRow
-              }
-            >
-              {visibleAchievements.map(
-                item => (
-                  <View
-                    key={item.title}
-                    style={
-                      styles
-                        .achievementCard
-                    }
-                  >
-                    <Text
-                      style={
-                        styles
-                          .achievementEmoji
-                      }
-                    >
-                      {item.emoji}
-                    </Text>
-
-                    <Text
-                      style={
-                        styles
-                          .achievementTitle
-                      }
-                    >
-                      {item.title}
-                    </Text>
-
-                    <Text
-                      style={
-                        styles
-                          .achievementSubtitle
-                      }
-                    >
-                      {item.subtitle}
-                    </Text>
-                  </View>
-                )
-              )}
-            </View>
-          </>
-        ) : null}
-
-
+   
         {/* PROFILE */}
 
         <View
@@ -2814,13 +2396,13 @@ export default function HomeScreen({
         >
           <MetricCard
             emoji="⚖️"
-            value={`${profile?.weight || '—'}${profile?.weight_unit || 'kg'}`}
+            value={`${profile?.weight || '—'} ${profile?.weight_unit || 'kg'}`}
             label={t("home.weight")}
           />
 
           <MetricCard
             emoji="📏"
-            value={`${profile?.height || '—'}${profile?.height_unit || 'cm'}`}
+            value={`${profile?.height || '—'} ${profile?.height_unit || 'cm'}`}
             label={t("home.height")}
           />
 
@@ -3154,7 +2736,7 @@ export default function HomeScreen({
                         index
                       ) => (
                         <Text
-                          key={`${benefit}-${index}`}
+                          key={`benefit-${index}`}
                           style={
                             styles
                               .modalBullet
@@ -3270,8 +2852,7 @@ export default function HomeScreen({
                     styles.modalTitle
                   }
                 >
-                  🛡️ Safety
-                  information
+                  {'🛡️ ' + t('home.safetyInformation')}
                 </Text>
 
                 <Text
@@ -3312,7 +2893,7 @@ export default function HomeScreen({
                   index
                 ) => (
                   <View
-                    key={`${warning}-${index}`}
+                    key={`warning-${index}`}
                     style={
                       styles.warningRow
                     }
@@ -4438,20 +4019,20 @@ const styles = StyleSheet.create({
 
 
   quickActions: {
-    paddingHorizontal: 16,
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 9,
+    marginHorizontal: 16,
+    columnGap: 8,
+    rowGap: 8,
   },
-
   quickAction: {
-    width: '31.5%',
-    minHeight: 92,
-    borderRadius: 18,
+    width: '48%',
+    height: 155,
     backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 10,
   },
 
   quickActionEmoji: {
