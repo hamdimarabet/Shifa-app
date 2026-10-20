@@ -14,13 +14,21 @@ const LANGUAGE_NAME = {
   en: 'English',
 };
 
-export default function MealScreen() {
+export default function MealScreen({ navigation }) {
   const { t, isRTL, language } = useLanguage();
 
   const [image, setImage] = useState(null);
   const [analysis, setAnalysis] = useState(null);
   const [loading, setLoading] = useState(false);
   const [history, setHistory] = useState([]);
+
+  const goBack = () => {
+    if (navigation?.canGoBack()) {
+      navigation.goBack();
+    } else {
+      navigation?.navigate('Home');
+    }
+  };
 
   const pickImage = async (fromCamera) => {
     const permission = fromCamera
@@ -206,7 +214,15 @@ Return ONLY the JSON object. No explanation. No markdown.`
 
       {/* Header */}
       <View style={styles.header}>
-        <Text style={[styles.headerTitle, rtlText]}>{t('meal.title')}</Text>
+        <TouchableOpacity onPress={goBack} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <View style={styles.backBtnInner}>
+            <Text style={styles.backArrow}>{language === 'ar' ? '›' : '‹'}</Text>
+            <Text style={styles.backText}>
+              {language === 'ar' ? 'رجوع' : language === 'fr' ? 'Retour' : 'Back'}
+            </Text>
+          </View>
+        </TouchableOpacity>
+        <Text style={[styles.headerTitle, rtlText, { marginTop: 10 }]}>{t('meal.title')}</Text>
         <Text style={[styles.headerSub, rtlText]}>{t('meal.headerSub')}</Text>
       </View>
 
@@ -372,6 +388,19 @@ Return ONLY the JSON object. No explanation. No markdown.`
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#f8f8f8' },
   header: { padding: 24, paddingTop: 60, backgroundColor: '#fff' },
+  backBtnInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#E8F8F2',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    alignSelf: 'flex-start',
+    marginBottom: 10,
+  },
+  backArrow: { fontSize: 22, color: '#1D9E75', fontWeight: '700', lineHeight: 24 },
+  backText: { fontSize: 15, fontWeight: '700', color: '#1D9E75' },
   headerTitle: { fontSize: 24, fontWeight: '700', color: '#1a1a1a' },
   headerSub: { fontSize: 14, color: '#888', marginTop: 4 },
   scanButtons: { flexDirection: 'row', gap: 12, padding: 16 },
