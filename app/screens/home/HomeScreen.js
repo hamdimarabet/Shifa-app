@@ -3,12 +3,16 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Keyboard,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
+  TouchableWithoutFeedback,
   View,
 } from 'react-native';
 
@@ -1467,6 +1471,17 @@ export default function HomeScreen({
               </Text>
             </TouchableOpacity>
           </View>
+        ) : recLoading ? (
+          <View style={[styles.emptyCard, { alignItems: 'center', paddingVertical: 28 }]}>
+            <ActivityIndicator size="small" color="#1D9E75" />
+            <Text style={[styles.emptyText, { marginTop: 12, color: '#1D9E75', fontWeight: '600' }]}>
+              {profile?.language === 'ar'
+                ? '✨ شفاء تُعِدّ تمريناتك اليوم...'
+                : profile?.language === 'fr'
+                ? '✨ Shifa prépare votre entraînement...'
+                : '✨ Shifa is preparing your workout...'}
+            </Text>
+          </View>
         ) : (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyEmoji}>
@@ -1595,6 +1610,17 @@ export default function HomeScreen({
                 </Text>
               </TouchableOpacity>
             ) : null}
+          </View>
+        ) : recLoading ? (
+          <View style={[styles.emptyCard, { alignItems: 'center', paddingVertical: 28 }]}>
+            <ActivityIndicator size="small" color="#1D9E75" />
+            <Text style={[styles.emptyText, { marginTop: 12, color: '#1D9E75', fontWeight: '600' }]}>
+              {profile?.language === 'ar'
+                ? '✨ شفاء تُعِدّ اقتراحات وجباتك...'
+                : profile?.language === 'fr'
+                ? '✨ Shifa prépare vos idées repas...'
+                : '✨ Shifa is preparing your meal ideas...'}
+            </Text>
           </View>
         ) : (
           <View style={styles.emptyCard}>
@@ -2446,9 +2472,11 @@ export default function HomeScreen({
           setCheckInVisible(false)
         }
       >
-        <View
-          style={styles.modalOverlay}
-        >
+        <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+          <KeyboardAvoidingView
+            style={styles.modalOverlay}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          >
           <View
             style={styles.modalSheet}
           >
@@ -2620,7 +2648,8 @@ export default function HomeScreen({
               </TouchableOpacity>
             </ScrollView>
           </View>
-        </View>
+          </KeyboardAvoidingView>
+        </TouchableWithoutFeedback>
       </Modal>
 
 

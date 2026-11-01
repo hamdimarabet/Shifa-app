@@ -134,7 +134,7 @@ export default function MediaCarousel() {
                 <Image
                   source={{ uri: item.image_url }}
                   style={styles.image}
-                  resizeMode="cover"
+                  resizeMode={isVideo ? 'contain' : 'cover'}
                 />
               ) : (
                 <View style={[styles.image, styles.imagePlaceholder]}>
@@ -204,8 +204,8 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     overflow: 'hidden',
   },
-  image: { width: '100%', height: 170, backgroundColor: '#E1F5EE' },
-  imagePlaceholder: { alignItems: 'center', justifyContent: 'center' },
+  image: { width: '100%', height: 170, backgroundColor: '#000' },
+  imagePlaceholder: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#E1F5EE' },
   placeholderEmoji: { fontSize: 44 },
   playOverlay: {
     position: 'absolute',
