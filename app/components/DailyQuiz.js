@@ -3,7 +3,9 @@ import {
   View, Text, TouchableOpacity, Modal,
   StyleSheet, ActivityIndicator
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
+import { addLoyaltyPoints, QUIZ_POINTS } from '../lib/loyalty';
 import { useLanguage } from '../context/LanguageContext';
 
 /*
@@ -18,8 +20,6 @@ import { useLanguage } from '../context/LanguageContext';
  * blog articles work.
  */
 
-const POINTS_CORRECT = 20;
-const POINTS_WRONG = 5;
 
 const QUESTIONS = [
   {
@@ -74,9 +74,54 @@ const QUESTIONS = [
 ];
 
 /* Same question for everyone on a given day, rotating through the list. */
-function questionForToday() {
+export function questionForToday() {
   const daysSinceEpoch = Math.floor(Date.now() / 86400000);
   return QUESTIONS[daysSinceEpoch % QUESTIONS.length];
+}
+
+function todayKey() {
+  return new Date().toISOString().split('T')[0];
+}
+
+/* True when the signed-in user already answered today's question. */
+export async function hasAnsweredQuizToday() {
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return true;
+
+  const { data } = await supabase
+    .from('quiz_answers')
+    .select('answer_date')
+    .eq('user_id', user.id)
+    .eq('answer_date', todayKey())
+    .limit(1);
+
+  return (data || []).length > 0;
+}
+
+/*
+ * Records the answer to today's question and gives QUIZ_POINTS
+ * (one question a day). Returns { isCorrect, points }.
+ */
+export async function saveQuizAnswer(index) {
+  const question = questionForToday();
+  const isCorrect = index === question.correct;
+
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { isCorrect, points: 0 };
+
+  if (await hasAnsweredQuizToday()) return { isCorrect, points: 0 };
+
+  const { error } = await supabase.from('quiz_answers').insert({
+    user_id: user.id,
+    question_id: question.id,
+    answer_date: todayKey(),
+    was_correct: isCorrect,
+    points_earned: QUIZ_POINTS,
+  });
+  if (error) return { isCorrect, points: 0 };
+
+  await addLoyaltyPoints(user.id, QUIZ_POINTS);
+  return { isCorrect, points: QUIZ_POINTS };
 }
 
 export default function DailyQuiz() {
@@ -150,30 +195,35 @@ export default function DailyQuiz() {
     setSaving(true);
 
     const isCorrect = index === question.correct;
-    const points = isCorrect ? POINTS_CORRECT : POINTS_WRONG;
 
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
 
-      await supabase.from('quiz_answers').insert({
+      // One answer and one set of points a day, even across devices.
+      const { data: answeredToday } = await supabase
+        .from('quiz_answers')
+        .select('answer_date')
+        .eq('user_id', user.id)
+        .eq('answer_date', today)
+        .limit(1);
+      if ((answeredToday || []).length > 0) {
+        setPlayedToday(true);
+        return;
+      }
+
+      const { error: answerError } = await supabase.from('quiz_answers').insert({
         user_id: user.id,
         question_id: question.id,
         answer_date: today,
         was_correct: isCorrect,
-        points_earned: points,
+        points_earned: QUIZ_POINTS,
       });
 
-      const { data: loyalty } = await supabase
-        .from('loyalty')
-        .select('points')
-        .eq('id', user.id)
-        .single();
-
-      await supabase
-        .from('loyalty')
-        .update({ points: (loyalty?.points || 0) + points })
-        .eq('id', user.id);
+      // Points only when the answer was recorded (once a day).
+      if (!answerError) {
+        await addLoyaltyPoints(user.id, QUIZ_POINTS);
+      }
 
       setPlayedToday(true);
       setStreak(prev => prev + 1);
@@ -203,7 +253,11 @@ export default function DailyQuiz() {
         activeOpacity={playedToday ? 1 : 0.85}
       >
         <View style={styles.iconBox}>
-          <Text style={styles.icon}>{playedToday ? '✅' : '🧠'}</Text>
+          <Ionicons
+            name={playedToday ? 'checkmark-circle' : 'help-circle-outline'}
+            size={24}
+            color={GREEN}
+          />
         </View>
 
         <View style={{ flex: 1 }}>
@@ -212,9 +266,12 @@ export default function DailyQuiz() {
             {playedToday ? t('quiz.comeBackTomorrow') : t('quiz.subtitle')}
           </Text>
           {streak > 1 ? (
-            <Text style={styles.streak}>
-              🔥 {t('quiz.streak', { days: streak })}
-            </Text>
+            <View style={styles.streakRow}>
+              <Ionicons name="flame" size={13} color="#F59E0B" />
+              <Text style={styles.streak}>
+                {t('quiz.streak', { days: streak })}
+              </Text>
+            </View>
           ) : null}
         </View>
 
@@ -286,12 +343,10 @@ export default function DailyQuiz() {
                     { color: isCorrect ? '#1D9E75' : '#B45309' },
                   ]}
                 >
-                  {isCorrect ? `🎉 ${t('quiz.correct')}` : `💡 ${t('quiz.wrong')}`}
+                  {isCorrect ? t('quiz.correct') : t('quiz.wrong')}
                 </Text>
                 <Text style={styles.resultPoints}>
-                  {t('quiz.pointsWon', {
-                    points: isCorrect ? POINTS_CORRECT : POINTS_WRONG,
-                  })}
+                  {t('quiz.pointsWon', { points: QUIZ_POINTS })}
                 </Text>
               </View>
             ) : null}
@@ -322,10 +377,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginHorizontal: 16,
-    marginBottom: 12,
     backgroundColor: '#fff',
-    borderRadius: 16,
-    padding: 14,
+    borderRadius: 20,
+    padding: 16,
     gap: 12,
     borderWidth: 1.5,
     borderColor: GREEN,
@@ -339,7 +393,8 @@ const styles = StyleSheet.create({
   icon: { fontSize: 22 },
   title: { fontSize: 15, fontWeight: '700', color: '#101828' },
   subtitle: { fontSize: 12, color: '#8A94A6', marginTop: 2 },
-  streak: { fontSize: 11, color: '#F59E0B', fontWeight: '700', marginTop: 4 },
+  streakRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
+  streak: { fontSize: 11, color: '#F59E0B', fontWeight: '700' },
   playBtn: { backgroundColor: GREEN, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20 },
   playBtnText: { color: '#fff', fontSize: 12, fontWeight: '700' },
 

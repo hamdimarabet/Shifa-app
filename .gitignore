@@ -42,3 +42,5 @@ yarn-error.*
 
 .env
 node_modules/Shifa-app/ 
+
+.venv/

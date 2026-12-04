@@ -1,21 +1,32 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+
+
 import {
   ActivityIndicator,
   Alert,
+  Animated,
+  Easing,
   Image,
+  Keyboard,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
+  TouchableWithoutFeedback,
   View,
 } from 'react-native';
 
 import { supabase } from '../../lib/supabase';
 import { useLanguage } from '../../context/LanguageContext';
-import MediaCarousel from '../../components/MediaCarousel';
+import { Ionicons } from '@expo/vector-icons';
 import DailyQuiz from '../../components/DailyQuiz';
+import { stripEmoji } from '../../lib/text';
+import { addLoyaltyPoints, CHECKIN_POINTS } from '../../lib/loyalty';
 
 
 const API_URL = (
@@ -44,6 +55,12 @@ const FALLBACK_MEALS = [
 
 
 
+/* Mood options for the check-in. The key is what is sent to the API. */
+const MOODS = ['low', 'meh', 'okay', 'good', 'great'];
+
+/* Width of one card in the Picked for you carousel. */
+const PRODUCT_CARD_WIDTH = 180;
+
 const WEEK_DAYS = [
   'Sun',
   'Mon',
@@ -53,7 +70,13 @@ const WEEK_DAYS = [
   'Fri',
   'Sat',
 ];
+function getLocalDateKey(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
 
+  return `${year}-${month}-${day}`;
+}
 
 function formatLabel(value, t) {
   if (!value) {
@@ -123,13 +146,178 @@ function getDayLabel(dateValue) {
 }
 
 
+/* Fades and lifts a block into place, staggered by index. */
+function Reveal({ index = 0, children, style }) {
+  const progress = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.timing(progress, {
+      toValue: 1,
+      duration: 420,
+      delay: Math.min(index, 10) * 70,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [progress, index]);
+
+  return (
+    <Animated.View
+      style={[
+        style,
+        {
+          opacity: progress,
+          transform: [
+            {
+              translateY: progress.interpolate({
+                inputRange: [0, 1],
+                outputRange: [18, 0],
+              }),
+            },
+          ],
+        },
+      ]}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+
+/* Pressable that shrinks slightly while pressed. */
+function PressScale({ style, wrapperStyle, children, onPress, disabled }) {
+  const scale = useRef(new Animated.Value(1)).current;
+
+  const animateTo = value =>
+    Animated.spring(scale, {
+      toValue: value,
+      speed: 40,
+      bounciness: 6,
+      useNativeDriver: true,
+    }).start();
+
+  return (
+    <Pressable
+      style={wrapperStyle}
+      onPress={onPress}
+      disabled={disabled}
+      onPressIn={() => animateTo(0.96)}
+      onPressOut={() => animateTo(1)}
+    >
+      <Animated.View style={[style, { transform: [{ scale }] }]}>
+        {children}
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+
+/* Rounded tinted square holding an icon. */
+function IconBubble({
+  name,
+  color = '#087E60',
+  tint = '#E5F8F2',
+  size = 44,
+  iconSize = 22,
+}) {
+  return (
+    <View
+      style={[
+        styles.iconBubble,
+        {
+          width: size,
+          height: size,
+          borderRadius: size * 0.32,
+          backgroundColor: tint,
+        },
+      ]}
+    >
+      <Ionicons name={name} size={iconSize} color={color} />
+    </View>
+  );
+}
+
+
+/* Breathing dot used on the "live" pill. */
+function PulseDot() {
+  const pulse = useRef(new Animated.Value(0.4)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 800, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0.4, duration: 800, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+
+  return <Animated.View style={[styles.liveDot, { opacity: pulse }]} />;
+}
+
+
+/* Grey placeholder that pulses while content loads. */
+function Skeleton({ height = 14, width = '100%', style }) {
+  const pulse = useRef(new Animated.Value(0.5)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 650, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0.5, duration: 650, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+
+  return (
+    <Animated.View
+      style={[styles.skeleton, { height, width, opacity: pulse }, style]}
+    />
+  );
+}
+
+
+/* Progress bar that grows to its value. */
+function ProgressBar({ percent }) {
+  const width = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.timing(width, {
+      toValue: clampPercent(percent),
+      duration: 900,
+      delay: 250,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [width, percent]);
+
+  return (
+    <View style={styles.progressTrackLarge}>
+      <Animated.View
+        style={[
+          styles.progressFillLarge,
+          {
+            width: width.interpolate({
+              inputRange: [0, 100],
+              outputRange: ['0%', '100%'],
+            }),
+          },
+        ]}
+      />
+    </View>
+  );
+}
+
+
 function AiBadge({
   text = 'Personalized by Shifa',
 }) {
   return (
     <View style={styles.aiBadge}>
       <Text style={styles.aiBadgeText}>
-        ✨ {text}
+        {text}
       </Text>
     </View>
   );
@@ -137,7 +325,7 @@ function AiBadge({
 
 
 function MetricCard({
-  emoji,
+  icon,
   value,
   label,
   accent = false,
@@ -149,9 +337,11 @@ function MetricCard({
         accent && styles.metricCardAccent,
       ]}
     >
-      <Text style={styles.metricEmoji}>
-        {emoji}
-      </Text>
+      {icon ? (
+        <View style={styles.metricIcon}>
+          <Ionicons name={icon} size={16} color="#087E60" />
+        </View>
+      ) : null}
 
       <Text
         style={styles.metricValue}
@@ -173,6 +363,7 @@ function MiniBarChart({
   valueKey,
   unit = '',
 }) {
+  const { t } = useLanguage();
   const points = (data || [])
     .filter(
       item =>
@@ -185,10 +376,6 @@ function MiniBarChart({
   if (points.length === 0) {
     return (
       <View style={styles.emptyChart}>
-        <Text style={styles.emptyChartEmoji}>
-          📊
-        </Text>
-
         <Text style={styles.emptyChartText}>
           {t('home.notEnoughData')}
         </Text>
@@ -250,7 +437,7 @@ function MiniBarChart({
 export default function HomeScreen({
   navigation,
 }) {
-  const { t, isRTL } = useLanguage();
+  const { t, isRTL, language } = useLanguage();
 
   const [profile, setProfile] =
     useState(null);
@@ -265,9 +452,6 @@ export default function HomeScreen({
     useState([]);
 
   const [exercises, setExercises] =
-    useState([]);
-
-  const [dailyActions, setDailyActions] =
     useState([]);
 
   const [warnings, setWarnings] =
@@ -294,6 +478,9 @@ export default function HomeScreen({
   const [loading, setLoading] =
     useState(true);
 
+  const [recLoading, setRecLoading] =
+    useState(true);
+
   const [
     checkInVisible,
     setCheckInVisible,
@@ -310,13 +497,9 @@ export default function HomeScreen({
   ] = useState(null);
 
   const [
-    workoutExpanded,
-    setWorkoutExpanded,
-  ] = useState(false);
-  const [
     mealsExpanded,
     setMealsExpanded,
-  ] = useState(true);
+  ] = useState(false);
 
   const [
     loyaltyMessageVisible,
@@ -333,7 +516,10 @@ export default function HomeScreen({
       feeling: '',
       exercise: '',
     });
-
+  const [dailySummary, setDailySummary] =
+    useState(null);
+  const [savingCheckin, setSavingCheckin] =
+    useState(false);
   const [aiTip, setAiTip] =
     useState('');
 
@@ -343,9 +529,6 @@ export default function HomeScreen({
   useEffect(() => {
     fetchData();
   }, []);
-
-
-  
 
   const fetchData = async () => {
     try {
@@ -378,222 +561,152 @@ export default function HomeScreen({
 
       setProfile(profileData);
       setLoyalty(loyaltyData);
-      
+      setLoading(false); // Show home immediately
 
-      // =========================
-      // RECOMMENDATION AGENT
-      // =========================
+      fetchRecommendations(user.id, profileData); // background, non-blocking
 
-      try {
-        const recommendationResponse =
-          await fetch(
-            `${API_URL}/recommend`,
-            {
-              method: 'POST',
-
-              headers: {
-                'Content-Type':
-                  'application/json',
-              },
-
-              body: JSON.stringify({
-                user_id: user.id,
-
-                age:
-                  Number(
-                    profileData?.age
-                  ) || 0,
-
-                weight:
-                  Number(
-                    profileData?.weight
-                  ) || 0,
-
-                height:
-                  Number(
-                    profileData?.height
-                  ) || 0,
-
-                sex:
-                  profileData?.sex || '',
-
-                goals: normalizeGoals(
-                  profileData?.goals
-                ),
-
-                medical_conditions:
-                  profileData
-                    ?.medical_conditions ||
-                  [],
-
-                language:
-                  profileData?.language ||
-                  'ar',
-
-                activity_info:
-                  profileData
-                    ?.activity_level ||
-                  '',
-              }),
-            }
-          );
-
-        const rawRecommendation =
-          await recommendationResponse.text();
-
-        if (!recommendationResponse.ok) {
-          throw new Error(
-            `Recommend API failed (${recommendationResponse.status}): ${rawRecommendation}`
-          );
-        }
-
-        const recommendationData =
-          JSON.parse(rawRecommendation);
-
-        const { data: dbProducts } = await supabase
-          .from('products')
-          .select('name, image_url');
-
-        const findDbImage = (productName) => {
-          if (!dbProducts || !productName) return null;
-          const match = dbProducts.find(p =>
-            p.name?.toLowerCase().includes(productName.toLowerCase()) ||
-            productName.toLowerCase().includes(p.name?.toLowerCase())
-          );
-          return match?.image_url || null;
-        };
-
-        const mappedProducts = (
-          recommendationData
-            .recommended_products || []
-        ).map((product, index) => {
-          const name =
-            product.product ||
-            product.name ||
-            'Recommended product';
-          return {
-            id: `${name}-${index}`,
-            name,
-            image_emoji: product.image_emoji || '🌿',
-            image_url: findDbImage(name) || product.image_url || null,
-            price: product.offer?.new_price ?? product.price ?? '',
-            currency: product.currency || 'TND',
-            reason: product.reason || '',
-            category: product.category || 'Shifa match',
-            benefits: product.benefits || [],
-            loyalty: product.loyalty_recommendation || null,
-          };
-        });
-
-        setProducts(mappedProducts);
-
-        setMeals(
-          recommendationData
-            .meal_recommendations?.length
-            ? recommendationData
-                .meal_recommendations
-            : FALLBACK_MEALS
-        );
-
-        setExercises(
-          recommendationData
-            .exercise_recommendations ||
-            []
-        );
-
-        setDailyActions(
-          recommendationData
-            .daily_actions || []
-        );
-
-        setWarnings(
-          recommendationData.warnings ||
-            []
-        );
-
-        setPriorityFocus(
-          recommendationData
-            .priority_focus || ''
-        );
-
-        setProfileSummary(
-          recommendationData
-            .profile_summary || null
-        );
-
-        setAiTip(
-          recommendationData
-            .motivation_message ||
-            recommendationData
-              .behavioral_insight ||
-            'Stay consistent with your wellness goals today!'
-        );
-      } catch (recommendationError) {
-        console.log(
-          'RECOMMEND ERROR:',
-          recommendationError
-        );
-
-        setProducts([]);
-        setMeals(FALLBACK_MEALS);
-        setExercises([]);
-        setDailyActions([]);
-        setWarnings([]);
-
-        setAiTip(
-          'Your personalized plan is temporarily unavailable.'
-        );
-      }
-
-
-      // =========================
-      // DASHBOARD
-      // =========================
-
-      try {
-        const dashboardResponse =
-          await fetch(
-            `${API_URL}/dashboard/${user.id}`
-          );
-
-        const rawDashboard =
-          await dashboardResponse.text();
-
-        if (!dashboardResponse.ok) {
-          throw new Error(
-            `Dashboard API failed (${dashboardResponse.status}): ${rawDashboard}`
-          );
-        }
-
-        setDashboard(
-          JSON.parse(rawDashboard)
-        );
-      } catch (dashboardError) {
-        console.log(
-          'DASHBOARD ERROR:',
-          dashboardError
-        );
-
-        setDashboard(null);
-      }
     } catch (error) {
-      console.log(
-        'HOME FETCH ERROR:',
-        error
-      );
-
+      console.log('HOME FETCH ERROR:', error);
       setMeals(FALLBACK_MEALS);
-
-      setAiTip(
-        'Stay consistent with your wellness goals today!'
-      );
+      setAiTip(t('home.defaultTip'));
     } finally {
       setLoading(false);
     }
   };
 
 
+  const fetchRecommendations = async (userId, profileData) => {
+    setRecLoading(true);
+    try {
+      // =========================
+      // RECOMMENDATION AGENT
+      // =========================
+      try {
+        console.log('APP PROFILE LANGUAGE:', profileData?.language);
+        console.log('APP IS RTL:', isRTL);
+        const recommendationResponse = await fetch(`${API_URL}/recommend`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            user_id: userId,
+            age: Number(profileData?.age) || 0,
+            weight: Number(profileData?.weight) || 0,
+            height: Number(profileData?.height) || 0,
+            sex: profileData?.sex || '',
+            goals: normalizeGoals(profileData?.goals),
+            medical_conditions: profileData?.medical_conditions || [],
+            language: profileData?.language || 'ar',
+            activity_info: profileData?.activity_level || '',
+          }),
+        });
+
+        const rawRecommendation = await recommendationResponse.text();
+        if (!recommendationResponse.ok) {
+          throw new Error(`Recommend API failed (${recommendationResponse.status}): ${rawRecommendation}`);
+        }
+
+        const recommendationData = JSON.parse(rawRecommendation);
+
+        /*
+         * The store reads price, currency and image from the products
+         * table. Use the same row here so Home and Store always match;
+         * the AI response only decides which product to show.
+         */
+        const { data: dbProducts } = await supabase
+          .from('products')
+          .select('id, name, image_url, price, old_price, currency');
+
+        const findDbProduct = (productName) => {
+          if (!dbProducts || !productName) return null;
+          const wanted = productName.trim().toLowerCase();
+          return (
+            dbProducts.find(p => p.name?.trim().toLowerCase() === wanted) ||
+            dbProducts.find(p => {
+              const name = p.name?.trim().toLowerCase();
+              return name && (name.includes(wanted) || wanted.includes(name));
+            }) ||
+            null
+          );
+        };
+
+        const mappedProducts = (recommendationData.recommended_products || []).map((product, index) => {
+          const aiName = stripEmoji(product.product || product.name) || t('home.recommendedProduct');
+          const dbProduct = findDbProduct(aiName);
+          return {
+            id: dbProduct?.id || `${aiName}-${index}`,
+            name: dbProduct?.name || aiName,
+            image_url: dbProduct?.image_url || product.image_url || null,
+            // Only the store's price is shown; no store row means no price.
+            price: dbProduct?.price ?? null,
+            old_price: dbProduct?.old_price ?? null,
+            currency: dbProduct?.currency || 'TND',
+            reason: stripEmoji(product.reason || ''),
+            benefits: (product.benefits || []).map(stripEmoji).filter(Boolean),
+            loyalty: product.loyalty_recommendation || null,
+          };
+        });
+
+        setProducts(mappedProducts);
+        setMeals(recommendationData.meal_recommendations?.length ? recommendationData.meal_recommendations : FALLBACK_MEALS);
+        setExercises(recommendationData.exercise_recommendations || []);
+        setWarnings(recommendationData.warnings || []);
+        setPriorityFocus(recommendationData.priority_focus || '');
+        setProfileSummary(recommendationData.profile_summary || null);
+        setAiTip(stripEmoji(recommendationData.motivation_message || recommendationData.behavioral_insight || '') || t('home.defaultTip'));
+      } catch (recommendationError) {
+        console.log('RECOMMEND ERROR:', recommendationError);
+        setProducts([]);
+        setMeals(FALLBACK_MEALS);
+        setExercises([]);
+        setWarnings([]);
+        setAiTip(t('home.planUnavailable'));
+      }
+
+      // =========================
+      // DASHBOARD
+      // =========================
+      try {
+        const dashboardResponse = await fetch(`${API_URL}/dashboard/${userId}`);
+        const rawDashboard = await dashboardResponse.text();
+        if (!dashboardResponse.ok) {
+          throw new Error(`Dashboard API failed (${dashboardResponse.status}): ${rawDashboard}`);
+        }
+        setDashboard(JSON.parse(rawDashboard));
+      } catch (dashboardError) {
+        console.log('DASHBOARD ERROR:', dashboardError);
+        setDashboard(null);
+      }
+    } finally {
+      setRecLoading(false);
+    }
+  };
+
+
+  /*
+   * After a check-in only the points and the dashboard change. Refresh
+   * those in the background instead of fetchData(), which shows the
+   * loading screen again and re-runs the slow /recommend AI call.
+   */
+  const refreshAfterCheckin = async (userId) => {
+    try {
+      const [{ data: loyaltyData }, dashboardResponse] = await Promise.all([
+        supabase.from('loyalty').select('*').eq('id', userId).single(),
+        fetch(`${API_URL}/dashboard/${userId}`),
+      ]);
+      if (loyaltyData) setLoyalty(loyaltyData);
+      if (dashboardResponse.ok) {
+        setDashboard(await dashboardResponse.json());
+      }
+    } catch (refreshError) {
+      console.log('CHECK-IN REFRESH ERROR:', refreshError);
+    }
+  };
+
   const submitCheckIn = async () => {
+    if (savingCheckin) {
+      return;
+    }
+
     if (
       !checkIn.ate &&
       !checkIn.feeling &&
@@ -607,10 +720,14 @@ export default function HomeScreen({
       return;
     }
 
+    setSavingCheckin(true);
+
     try {
+      // getSession reads the stored session; getUser makes a network call.
       const {
-        data: { user },
-      } = await supabase.auth.getUser();
+        data: { session },
+      } = await supabase.auth.getSession();
+      const user = session?.user;
 
       if (!user) {
         return;
@@ -713,6 +830,7 @@ export default function HomeScreen({
         checkinData.current_checkin ||
           checkinData
       );
+      setDailySummary(checkinData.daily_summary || null);
 
       setCheckInVisible(false);
 
@@ -726,15 +844,18 @@ export default function HomeScreen({
         checkinData.current_checkin ||
         {};
 
-      let message =
-        'Your check-in analysis is ready. +10 points earned!';
+      let message = t('home.checkinReady');
+
+      if (checkinData.first_checkin_today === true) {
+        message += `\n${t('home.loyaltyPointsPlus', { points: CHECKIN_POINTS })}`;
+      }
 
       if (
         currentCheckin.product_hint
       ) {
         message +=
-          `\n\n💊 Shifa suggests: ` +
-          currentCheckin.product_hint;
+          `\n\n${t('home.shifaSuggests')} ` +
+          stripEmoji(currentCheckin.product_hint);
       }
 
       if (
@@ -743,18 +864,27 @@ export default function HomeScreen({
           ?.insight_message
       ) {
         message +=
-          `\n\n✨ ` +
-          currentCheckin
-            .energy_estimation
-            .insight_message;
+          '\n\n' +
+          stripEmoji(
+            currentCheckin
+              .energy_estimation
+              .insight_message
+          );
       }
 
       Alert.alert(
-        '✅ ' + t('home.checkinSaved'),
+        t('home.checkinSaved'),
         message
       );
 
-      await fetchData();
+      // Background, non-blocking: award first, then reload points and dashboard.
+      (async () => {
+        // The backend says whether this is the day's first check-in.
+        if (checkinData.first_checkin_today === true) {
+          await addLoyaltyPoints(user.id, CHECKIN_POINTS);
+        }
+        await refreshAfterCheckin(user.id);
+      })();
     } catch (error) {
       console.log(
         'CHECK-IN ERROR:',
@@ -765,6 +895,8 @@ export default function HomeScreen({
         t('common.error'),
         t('common.tryAgain')
       );
+    } finally {
+      setSavingCheckin(false);
     }
   };
 
@@ -793,6 +925,47 @@ export default function HomeScreen({
 
   const workout =
     exercises[0] || null;
+
+  const workoutExercises = Array.isArray(workout?.main_workout)
+    ? workout.main_workout
+    : [];
+
+  const namesOf = media =>
+    (Array.isArray(media) ? media : [])
+      .map(item => stripEmoji(item?.exercise_name))
+      .filter(Boolean)
+      .join(' · ');
+
+  const workoutSteps = workout
+    ? [
+        workout.warmup || workout.warmup_media?.length
+          ? {
+              key: 'warmup',
+              label: t('home.warmup'),
+              text: namesOf(workout.warmup_media) || stripEmoji(workout.warmup),
+            }
+          : null,
+        ...workoutExercises.map((item, index) => ({
+          key: `main-${index}`,
+          main: true,
+          text: stripEmoji(item),
+        })),
+        workout.cooldown || workout.cooldown_media?.length
+          ? {
+              key: 'cooldown',
+              label: t('home.cooldown'),
+              text: namesOf(workout.cooldown_media) || stripEmoji(workout.cooldown),
+            }
+          : null,
+      ].filter(step => step && step.text)
+    : [];
+
+  const weightTrendIcon =
+    weightTrend === 'possible loss'
+      ? 'trending-down-outline'
+      : weightTrend === 'possible gain'
+        ? 'trending-up-outline'
+        : 'remove-outline';
 
   const allMeals = meals || [];
 
@@ -844,17 +1017,19 @@ export default function HomeScreen({
   const weeklyMetrics =
     dashboard?.weekly_metrics;
 
-  const weeklySummary =
-    dashboard?.weekly_ai_summary;
 
   const graphs =
     dashboard?.graphs || {};
 
 
-  const latestCalories =
-    graphs.calories?.[
-      graphs.calories.length - 1
-    ] || null;
+  const today = getLocalDateKey();
+
+  const todayCalories =
+    (graphs.calories || []).find(
+      item =>
+        typeof item?.date === 'string' &&
+        item.date.slice(0, 10) === today
+    ) || null;
 
   const latestActivity =
     graphs.activity?.[
@@ -873,23 +1048,20 @@ export default function HomeScreen({
 
 
   const caloriesIn =
-    energy.estimated_calories_in ??
-    latestCalories?.calories_in ??
-    null;
+    dailySummary?.calories_in ??
+    todayCalories?.calories_in ??
+    0;
 
   const caloriesBurned =
-    energy
-      .estimated_calories_burned ??
-    energy
-      .estimated_total_calories_burned ??
-    latestCalories
-      ?.calories_burned ??
-    null;
+    dailySummary?.total_calories_burned ??
+    todayCalories?.calories_burned ??
+    0;
 
   const netCalories =
-    energy.estimated_net_calories ??
-    latestCalories?.net_calories ??
-    null;
+    dailySummary?.net_calories ??
+    todayCalories?.net_calories ??
+    caloriesIn - caloriesBurned;
+
 
   const steps =
     structuredEnergy.steps ??
@@ -930,7 +1102,6 @@ export default function HomeScreen({
 
       if (activeDays >= 7) {
         achievements.push({
-          emoji: '🔥',
           title: `7 ${t('home.activeDays')}`,
           subtitle: t('home.achWeekly'),
         });
@@ -942,7 +1113,6 @@ export default function HomeScreen({
         consistency >= 80
       ) {
         achievements.push({
-          emoji: '🥇',
           title: t('home.achConsistency'),
           subtitle: `${Math.round(consistency)}%`,
         });
@@ -956,7 +1126,6 @@ export default function HomeScreen({
           'Bronze'
       ) {
         achievements.push({
-          emoji: '🏆',
           title: `${loyaltyProgress.current_level}`,
           subtitle: t('home.achLoyalty'),
         });
@@ -968,7 +1137,6 @@ export default function HomeScreen({
           .progress_percent >= 50
       ) {
         achievements.push({
-          emoji: '⚖️',
           title: `${Math.round(weightGoal.progress_percent)}%`,
           subtitle: t('home.achWeightGoal'),
         });
@@ -1019,1175 +1187,543 @@ export default function HomeScreen({
       >
         {/* HEADER */}
 
-        <View style={styles.header}>
-          <View>
-            <Text
-              style={styles.greeting}
-            >
-              {greeting},
-            </Text>
+        <Reveal index={0}>
+          <View style={styles.header}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.greeting}>
+                {greeting}
+              </Text>
 
-            <Text
-              style={styles.userName}
+              <Text style={styles.userName} numberOfLines={1}>
+                {profile?.name || t('home.welcome')}
+              </Text>
+            </View>
+
+            <PressScale
+              style={styles.pointsPill}
+              onPress={() => navigation.navigate('Rewards')}
             >
-              {profile?.name ||
-                'Welcome'}{' '}
-              👋
-            </Text>
+              <Ionicons name="star" size={14} color="#F0B54A" />
+              <Text style={styles.pointsPillText}>
+                {compactNumber(points)}
+              </Text>
+            </PressScale>
+
+            <PressScale
+              style={styles.headerIconButton}
+              onPress={() => navigation.navigate('Chat')}
+            >
+              <Ionicons name="chatbubble-ellipses-outline" size={20} color="#087E60" />
+            </PressScale>
           </View>
-
-          <TouchableOpacity
-            style={
-              styles.avatarButton
-            }
-            onPress={() =>
-              navigation.navigate(
-                'Chat'
-              )
-            }
-          >
-            <Text
-              style={
-                styles.avatarEmoji
-              }
-            >
-              🤖
-            </Text>
-          </TouchableOpacity>
-        </View>
+        </Reveal>
 
 
         {/* HERO */}
 
-        <View style={styles.heroCard}>
-          <View
-            style={styles.heroHeader}
+        <Reveal index={1}>
+          <View style={styles.heroCard}>
+            <View style={styles.heroBlobLarge} />
+            <View style={styles.heroBlobSmall} />
+
+            <View style={styles.heroHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.heroEyebrow}>
+                  {t('home.dailyBrief')}
+                </Text>
+
+                <Text style={styles.heroTitle}>
+                  {t('home.todayWithShifa')}
+                </Text>
+              </View>
+
+              <View style={styles.livePill}>
+                <PulseDot />
+                <Text style={styles.livePillText}>
+                  {t('home.live')}
+                </Text>
+              </View>
+            </View>
+
+            {recLoading && !aiTip ? (
+              <View style={{ marginBottom: 16 }}>
+                <Skeleton height={14} style={styles.heroSkeleton} />
+                <Skeleton height={14} width="70%" style={[styles.heroSkeleton, { marginTop: 8 }]} />
+              </View>
+            ) : (
+              <Text style={styles.heroTip}>
+                {stripEmoji(aiTip)}
+              </Text>
+            )}
+
+            <View style={styles.heroFocusRow}>
+              <View style={styles.heroFocusItem}>
+                <View style={styles.heroFocusLabelRow}>
+                  <Ionicons name="flag-outline" size={12} color="rgba(255,255,255,0.8)" />
+                  <Text style={styles.heroFocusLabel}>
+                    {t('home.yourGoal')}
+                  </Text>
+                </View>
+
+                <Text style={styles.heroFocusValue}>
+                  {formatLabel(mainGoal, t)}
+                </Text>
+              </View>
+
+              <View style={styles.heroDivider} />
+
+              <View style={styles.heroFocusItem}>
+                <View style={styles.heroFocusLabelRow}>
+                  <Ionicons name="locate-outline" size={12} color="rgba(255,255,255,0.8)" />
+                  <Text style={styles.heroFocusLabel}>
+                    {t('home.focusToday')}
+                  </Text>
+                </View>
+
+                <Text style={styles.heroFocusValue}>
+                  {stripEmoji(formatLabel(priorityFocus, t))}
+                </Text>
+              </View>
+            </View>
+          </View>
+        </Reveal>
+
+
+        {/* CHECK-IN */}
+
+        <Reveal index={2}>
+          <PressScale
+            style={styles.checkInCard}
+            onPress={() => setCheckInVisible(true)}
           >
+            <IconBubble name="clipboard-outline" />
+
             <View style={{ flex: 1 }}>
-              <Text
-                style={
-                  styles.heroEyebrow
-                }
-              >
-                {'🤖 ' + t('home.dailyBrief')}
+              <Text style={styles.checkInTitle}>
+                {t('home.checkinTitle')}
               </Text>
 
-              <Text
-                style={
-                  styles.heroTitle
-                }
-              >
-                {t('home.todayWithShifa')}
+              <Text style={styles.checkInSubtitle}>
+                {t('home.checkinSubtitle')}
               </Text>
             </View>
 
-            <View
-              style={styles.livePill}
-            >
-              <Text
-                style={
-                  styles.livePillText
-                }
-              >
-                {t('home.live')}
-              </Text>
-            </View>
-          </View>
+            <Ionicons name="chevron-forward" size={20} color="#00A77B" />
+          </PressScale>
+        </Reveal>
 
-          <Text
-            style={styles.heroTip}
-          >
-            {aiTip}
-          </Text>
-
-          <View
-            style={
-              styles.heroFocusRow
-            }
-          >
-            <View
-              style={
-                styles.heroFocusItem
-              }
-            >
-              <Text
-                style={
-                  styles.heroFocusLabel
-                }
-              >
-                {'🎯 ' + t('home.yourGoal')}
-              </Text>
-
-              <Text
-                style={
-                  styles.heroFocusValue
-                }
-              >
-                {formatLabel(mainGoal, t)}
-              </Text>
-            </View>
-
-            <View
-              style={
-                styles.heroDivider
-              }
-            />
-
-            <View
-              style={
-                styles.heroFocusItem
-              }
-            >
-              <Text
-                style={
-                  styles.heroFocusLabel
-                }
-              >
-                {'🧠 ' + t('home.focusToday')}
-              </Text>
-
-              <Text
-                style={
-                  styles.heroFocusValue
-                }
-              >
-                {formatLabel(priorityFocus, t)}
-              </Text>
-            </View>
-          </View>
-        </View>
-
-
-   
-        
-
-        {/* MEDIA CAROUSEL */}
-        <MediaCarousel />
 
         {/* DAILY QUIZ */}
-        <DailyQuiz />
 
-        {/* CHECK-IN BUTTON */}
-
-        <TouchableOpacity
-          style={styles.checkInCard}
-          onPress={() =>
-            setCheckInVisible(true)
-          }
-        >
-          <View
-            style={
-              styles.checkInIcon
-            }
-          >
-            <Text
-              style={
-                styles.checkInEmoji
-              }
-            >
-              📋
-            </Text>
-          </View>
-
-          <View style={{ flex: 1 }}>
-            <Text
-              style={
-                styles.checkInTitle
-              }
-            >
-              {t('home.checkinTitle')}
-            </Text>
-
-            <Text
-              style={
-                styles.checkInSubtitle
-              }
-            >
-              {t('home.checkinSubtitle')}
-            </Text>
-          </View>
-
-          <Text
-            style={
-              styles.checkInArrow
-            }
-          >
-            ›
-          </Text>
-        </TouchableOpacity>
+        <Reveal index={3} style={{ marginTop: 12 }}>
+          <DailyQuiz />
+        </Reveal>
 
 
         {/* CHECK-IN RESULT */}
 
-        {checkinResult && (
-          <View style={styles.card}>
-            <View
-              style={
-                styles.cardHeader
-              }
-            >
-              <View>
-                <Text
-                  style={
-                    styles.cardTitle
-                  }
-                >
-                  📊 Today’s check-in
-                </Text>
+        {checkinResult ? (
+          <Reveal index={0}>
+            <View style={styles.card}>
+              <View style={styles.cardHeader}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.cardTitle}>
+                    {t('home.todayCheckin')}
+                  </Text>
 
-                <Text
-                  style={
-                    styles.cardSubtitle
-                  }
-                >
-                  {t('home.latestAnalysis')}
-                </Text>
-              </View>
-
-              <AiBadge text={t("home.analyzedBadge")} />
-            </View>
-
-            <View
-              style={
-                styles.threeMetrics
-              }
-            >
-              <MetricCard
-                emoji="🍽️"
-                value={
-                  caloriesIn !== null
-                    ? compactNumber(
-                        caloriesIn
-                      )
-                    : '—'
-                }
-                label="kcal eaten"
-              />
-
-              <MetricCard
-                emoji="🔥"
-                value={
-                  caloriesBurned !==
-                  null
-                    ? compactNumber(
-                        caloriesBurned
-                      )
-                    : '—'
-                }
-                label="kcal burned"
-              />
-
-              <MetricCard
-                emoji="⚖️"
-                value={
-                  netCalories !== null
-                    ? compactNumber(
-                        netCalories
-                      )
-                    : '—'
-                }
-                label="kcal balance"
-              />
-            </View>
-
-            {energy
-              .prediction_available &&
-            weeklyChange !== null ? (
-              <View
-                style={
-                  styles.insightBox
-                }
-              >
-                <Text
-                  style={
-                    styles.insightTitle
-                  }
-                >
-                  {'🤖 ' + t('home.estimatedTrend')}
-                </Text>
-
-                <Text
-                  style={
-                    styles.insightText
-                  }
-                >
-                  {formatLabel(weightTrend, t)}{' '}
-                  • {weeklyChange}{' '}
-                  kg/week
-                </Text>
-              </View>
-            ) : (
-              <View
-                style={
-                  styles.insightBoxMuted
-                }
-              >
-                <Text
-                  style={
-                    styles.insightTextMuted
-                  }
-                >
-                  {t('home.needMoreData')}
-                </Text>
-              </View>
-            )}
-
-            {energy.insight_message ? (
-              <Text
-                style={
-                  styles.riaInsight
-                }
-              >
-                ✨{' '}
-                {
-                  energy
-                    .insight_message
-                }
-              </Text>
-            ) : null}
-          </View>
-        )}
-
-
-        {/* DETAILED AI WORKOUT */}
-
-        {workout ? (
-          <View style={styles.workoutCard}>
-            <View style={styles.workoutTop}>
-              <View style={{ flex: 1 }}>
-                <AiBadge text={t("home.coachBadge")} />
-
-                <Text style={styles.workoutEyebrow}>
-                  {'🧠 ' + t('home.personalizedToday')}
-                </Text>
-              </View>
-
-              <View style={styles.workoutMainEmojiBox}>
-                <Text style={styles.workoutIcon}>
-                  🏋️
-                </Text>
-              </View>
-            </View>
-
-            <Text style={styles.workoutTitle}>
-              {workout.title}
-            </Text>
-
-            {workout.description ? (
-              <Text style={styles.workoutDescription}>
-                {workout.description}
-              </Text>
-            ) : null}
-
-            <View style={styles.chipRow}>
-              {workout.duration ? (
-                <View style={styles.chip}>
-                  <Text style={styles.chipText}>
-                    ⏱ {workout.duration}
+                  <Text style={styles.cardSubtitle}>
+                    {t('home.latestAnalysis')}
                   </Text>
                 </View>
-              ) : null}
 
-              {workout.intensity ? (
-                <View style={styles.chip}>
-                  <Text style={styles.chipText}>
-                    🔥 {workout.intensity}
+                <AiBadge text={t('home.analyzedBadge')} />
+              </View>
+
+              <View style={styles.threeMetrics}>
+                <MetricCard
+                  icon="restaurant-outline"
+                  value={compactNumber(caloriesIn)}
+                  label={t('home.caloriesEaten')}
+                />
+
+                <MetricCard
+                  icon="flame-outline"
+                  value={compactNumber(caloriesBurned)}
+                  label={t('home.caloriesBurned')}
+                />
+
+                <MetricCard
+                  icon="scale-outline"
+                  value={compactNumber(netCalories)}
+                  label={t('home.calorieBalance')}
+                />
+              </View>
+
+              {energy.prediction_available && weeklyChange !== null ? (
+                <View style={styles.insightBox}>
+                  <View style={styles.insightTitleRow}>
+                    <Ionicons name={weightTrendIcon} size={16} color="#087E60" />
+                    <Text style={styles.insightTitle}>
+                      {t('home.estimatedTrend')}
+                    </Text>
+                  </View>
+
+                  <Text style={styles.insightText}>
+                    {formatLabel(weightTrend, t)}
+                    {' • '}
+                    {weeklyChange} {t('home.kgPerWeek')}
                   </Text>
                 </View>
-              ) : null}
-
-              {workout.frequency ? (
-                <View style={styles.chip}>
-                  <Text style={styles.chipText}>
-                    📅 {workout.frequency}
+              ) : (
+                <View style={styles.insightBoxMuted}>
+                  <Text style={styles.insightTextMuted}>
+                    {t('home.needMoreData')}
                   </Text>
                 </View>
+              )}
+
+              {energy.insight_message ? (
+                <Text style={styles.riaInsight}>
+                  {stripEmoji(energy.insight_message)}
+                </Text>
               ) : null}
             </View>
+          </Reveal>
+        ) : null}
 
-            {workout.warmup ? (
-              <View style={styles.workoutPhaseCard}>
-                <View style={styles.workoutPhaseHeader}>
-                  <View style={styles.workoutPhaseIcon}>
-                    <Text style={styles.workoutPhaseEmoji}>
-                      🔥
-                    </Text>
-                  </View>
 
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.workoutPhaseNumber}>
-                      {t('home.phase')} 1
-                    </Text>
+        {/* TODAY'S WORKOUT */}
 
-                    <Text style={styles.workoutPhaseTitle}>
-                      {t('home.warmup')}
-                    </Text>
-                  </View>
+        <Reveal index={4}>
+          {recLoading ? (
+            <View style={styles.sectionCard}>
+              <View style={styles.cardTopRow}>
+                <Skeleton height={44} width={44} style={{ borderRadius: 14 }} />
+                <View style={{ flex: 1 }}>
+                  <Skeleton height={12} width="35%" />
+                  <Skeleton height={18} width="70%" style={{ marginTop: 8 }} />
                 </View>
-
-                <Text style={styles.workoutPhaseText}>
-                  {workout.warmup}
-                </Text>
               </View>
-            ) : null}
+              <Skeleton height={48} style={{ marginTop: 16 }} />
+              <Skeleton height={48} style={{ marginTop: 8 }} />
+            </View>
+          ) : workout ? (
+            <View style={styles.sectionCard}>
+              <View style={styles.cardTopRow}>
+                <IconBubble name="barbell-outline" />
 
-            {(workout.main_workout || []).length > 0 ? (
-              <View style={styles.workoutPhaseCard}>
-                <View style={styles.workoutPhaseHeader}>
-                  <View style={styles.workoutPhaseIcon}>
-                    <Text style={styles.workoutPhaseEmoji}>
-                      💪
-                    </Text>
-                  </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.sessionEyebrow}>
+                    {t('home.todaySession')}
+                  </Text>
 
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.workoutPhaseNumber}>
-                      {t('home.phase')} 2
-                    </Text>
-
-                    <Text style={styles.workoutPhaseTitle}>
-                      {t('home.mainWorkout')}
-                    </Text>
-                  </View>
-
-                  <View style={styles.exerciseCountBadge}>
-                    <Text style={styles.exerciseCountText}>
-                      {(workout.main_workout || []).length}
-                      {' ' + t('home.exercises')}
-                    </Text>
-                  </View>
+                  <Text style={styles.sessionTitle} numberOfLines={2}>
+                    {stripEmoji(workout.title) || t('home.mainWorkout')}
+                  </Text>
                 </View>
 
-                {(workout.main_workout || [])
-                  .slice(
-                    0,
-                    workoutExpanded
-                      ? undefined
-                      : 3
-                  )
-                  .map((item, index) => (
-                    <View
-                      key={`${item}-${index}`}
-                      style={styles.exerciseDetailedRow}
-                    >
-                      <View style={styles.exerciseNumber}>
-                        <Text style={styles.exerciseNumberText}>
+                <AiBadge text={t('home.coachBadge')} />
+              </View>
+
+              {workout.description ? (
+                <Text style={styles.workoutIntro} numberOfLines={3}>
+                  {stripEmoji(workout.description)}
+                </Text>
+              ) : null}
+
+              <View style={styles.metaChipRow}>
+                {[
+                  {
+                    icon: 'list-outline',
+                    text: workoutExercises.length
+                      ? `${workoutExercises.length} ${t('home.exercises')}`
+                      : null,
+                  },
+                  { icon: 'time-outline', text: stripEmoji(workout.duration) },
+                  { icon: 'flash-outline', text: stripEmoji(workout.intensity) },
+                  { icon: 'calendar-outline', text: stripEmoji(workout.frequency) },
+                ]
+                  .filter(chip => chip.text)
+                  .map(chip => (
+                    <View key={chip.icon} style={styles.metaChip}>
+                      <Ionicons name={chip.icon} size={13} color="#087E60" />
+                      <Text style={styles.metaChipText} numberOfLines={1}>
+                        {chip.text}
+                      </Text>
+                    </View>
+                  ))}
+              </View>
+
+              <View style={styles.workoutSteps}>
+                {workoutSteps.map((step, index) => (
+                  <View key={step.key} style={styles.workoutStep}>
+                    <View style={styles.workoutStepRail}>
+                      <View
+                        style={[
+                          styles.workoutStepDot,
+                          step.main && styles.workoutStepDotMain,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.workoutStepDotText,
+                            step.main && styles.workoutStepDotTextMain,
+                          ]}
+                        >
                           {index + 1}
                         </Text>
                       </View>
 
-                      <View style={styles.exerciseTextContainer}>
-                        <Text style={styles.exerciseText}>
-                          {item}
-                        </Text>
-                      </View>
+                      {index < workoutSteps.length - 1 ? (
+                        <View style={styles.workoutStepLine} />
+                      ) : null}
+                    </View>
 
-                      <Text style={styles.exerciseDoneIcon}>
-                        ○
+                    <View style={styles.workoutStepBody}>
+                      {step.label ? (
+                        <Text style={styles.workoutStepLabel}>
+                          {step.label}
+                        </Text>
+                      ) : null}
+
+                      <Text style={styles.workoutStepText}>
+                        {step.text}
                       </Text>
                     </View>
-                  ))}
-
-                {(workout.main_workout || []).length > 3 ? (
-                  <TouchableOpacity
-                    style={styles.expandButton}
-                    onPress={() =>
-                      setWorkoutExpanded(
-                        current => !current
-                      )
-                    }
-                  >
-                    <Text style={styles.expandButtonText}>
-                      {workoutExpanded
-                        ? t('home.showFewerEx')
-                        : t('home.viewAllEx', { count: (workout.main_workout || []).length })}
-                    </Text>
-                  </TouchableOpacity>
-                ) : null}
-              </View>
-            ) : null}
-
-            {workout.cooldown ? (
-              <View style={styles.workoutPhaseCard}>
-                <View style={styles.workoutPhaseHeader}>
-                  <View style={styles.workoutPhaseIcon}>
-                    <Text style={styles.workoutPhaseEmoji}>
-                      🧘
-                    </Text>
                   </View>
-
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.workoutPhaseNumber}>
-                      {t('home.phase')} 3
-                    </Text>
-
-                    <Text style={styles.workoutPhaseTitle}>
-                      {t('home.cooldown')}
-                    </Text>
-                  </View>
-                </View>
-
-                <Text style={styles.workoutPhaseText}>
-                  {workout.cooldown}
-                </Text>
+                ))}
               </View>
-            ) : null}
 
-            {workout.reason ? (
-              <View style={styles.aiReasonBox}>
-                <View style={styles.aiReasonHeader}>
-                  <Text style={styles.aiReasonEmoji}>
-                    ✨
-                  </Text>
-
-                  <Text style={styles.aiReasonTitle}>
+              {workout.reason ? (
+                <View style={styles.reasonBox}>
+                  <Text style={styles.reasonTitle}>
                     {t('home.whyWorkout')}
                   </Text>
+
+                  <Text style={styles.reasonText} numberOfLines={3}>
+                    {stripEmoji(workout.reason)}
+                  </Text>
                 </View>
+              ) : null}
 
-                <Text style={styles.aiReasonText}>
-                  {workout.reason}
+              <PressScale
+                style={styles.workoutStartButton}
+                onPress={() => navigation.navigate('Workout', { workout })}
+              >
+                <Ionicons name="play" size={16} color="#FFFFFF" />
+                <Text style={styles.workoutStartText}>
+                  {t('home.startWithVideos')}
                 </Text>
-              </View>
-            ) : null}
+              </PressScale>
+            </View>
+          ) : (
+            <View style={styles.emptyCard}>
+              <IconBubble name="barbell-outline" />
 
-            <TouchableOpacity
-              style={styles.primaryButton}
-              onPress={() => {
-                setWorkoutExpanded(true);
-
-                Alert.alert(
-                  '🏋️ Workout ready',
-                  'Your complete workout is displayed. You can follow each phase in order.'
-                );
-              }}
-            >
-              <Text style={styles.primaryButtonText}>
-                {t('home.startWorkout') + (isRTL ? ' ←' : ' →')}
+              <Text style={[styles.emptyTitle, { marginTop: 10 }]}>
+                {t('home.noWorkout')}
               </Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyEmoji}>
-              🏋️
-            </Text>
 
-            <Text style={styles.emptyTitle}>
-              {t('home.noWorkout')}
-            </Text>
+              <Text style={styles.emptyText}>{t('home.noWorkoutDesc')}</Text>
+            </View>
+          )}
+        </Reveal>
 
-            <Text style={styles.emptyText}>
-              {t('home.noWorkoutDesc')}
-            </Text>
-          </View>
-        )}
 
+        <Reveal index={5}>
         {/* ALL AI MEAL RECOMMENDATIONS */}
-
-        {allMeals.length > 0 ? (
-          <View style={styles.mealPlanCard}>
-            <View style={styles.cardHeader}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>
-                  {'🍽️ ' + t('home.mealRecommendations')}
-                </Text>
-
-                <Text style={styles.cardSubtitle}>
-                  {t('home.mealIdeasDesc')}
-                </Text>
-              </View>
-
-              <AiBadge text={t("home.nutritionBadge")} />
-            </View>
-
-            <View style={styles.mealPlanSummary}>
-              <View style={styles.mealPlanSummaryIcon}>
-                <Text style={styles.mealPlanSummaryEmoji}>
-                  🤖
-                </Text>
-              </View>
-
-              <View style={{ flex: 1 }}>
-                <Text style={styles.mealPlanSummaryTitle}>
-                  {t('home.shifaPrepared', { count: allMeals.length })}
-                </Text>
-
-                <Text style={styles.mealPlanSummaryText}>
-                  {t('home.mealChoose')}
-                </Text>
-              </View>
-            </View>
-
-            {(mealsExpanded
-              ? allMeals
-              : allMeals.slice(0, 2)
-            ).map((meal, index) => (
-              <View
-                key={`${meal.title || meal.name}-${index}`}
-                style={styles.fullMealCard}
-              >
-                <View style={styles.fullMealTop}>
-                  <View style={styles.mealNumberCircle}>
-                    <Text style={styles.mealNumberText}>
-                      {index + 1}
-                    </Text>
-                  </View>
-
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.mealTypeLabel}>
-                      {t('home.mealIdea')} {index + 1}
-                    </Text>
-
-                    <Text style={styles.fullMealTitle}>
-                      {meal.title ||
-                        meal.name ||
-                        'Meal recommendation'}
-                    </Text>
-                  </View>
-
-                  <View style={styles.mealAiPill}>
-                    <Text style={styles.mealAiPillText}>
-                      {'✨ ' + t('home.mealBadge')}
-                    </Text>
-                  </View>
+  
+          {allMeals.length > 0 ? (
+            <View style={styles.sectionCard}>
+              {/* Header */}
+              <View style={styles.sectionCardHeader}>
+                <IconBubble name="restaurant-outline" />
+  
+                <View style={styles.sectionHeaderTextWrap}>
+                  <Text style={styles.sectionCardTitle} numberOfLines={2}>
+                    {t('home.mealRecommendations')}
+                  </Text>
+  
+                  <Text style={styles.sectionCardSubtitle} numberOfLines={2}>
+                    {t('home.mealIdeasDesc')}
+                  </Text>
                 </View>
-
-                {meal.recommendation ? (
-                  <View style={styles.mealRecommendationBox}>
-                    <Text style={styles.mealRecommendationLabel}>
-                      {'🍴 ' + t('home.recommendation')}
-                    </Text>
-
-                    <Text style={styles.mealRecommendationText}>
-                      {meal.recommendation}
-                    </Text>
-                  </View>
-                ) : null}
-
-                {meal.reason ? (
-                  <View style={styles.mealReasonBox}>
-                    <Text style={styles.mealReasonTitle}>
-                      {'🧠 ' + t('home.whyFits')}
-                    </Text>
-
-                    <Text style={styles.mealReasonText}>
-                      {meal.reason}
-                    </Text>
-                  </View>
-                ) : null}
+  
+                <View style={styles.sectionBadgeWrap}>
+                  <AiBadge text={t('home.nutritionBadge')} />
+                </View>
               </View>
-            ))}
-
-            {allMeals.length > 2 ? (
-              <TouchableOpacity
-                style={styles.mealsExpandButton}
-                onPress={() =>
-                  setMealsExpanded(
-                    current => !current
-                  )
-                }
-              >
-                <Text style={styles.mealsExpandButtonText}>
-                  {mealsExpanded
-                    ? t('home.showFewerMeals')
-                    : t('home.viewAllMeals', { count: allMeals.length })}
-                </Text>
-              </TouchableOpacity>
-            ) : null}
-          </View>
-        ) : (
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyEmoji}>
-              🍽️
-            </Text>
-
-            <Text style={styles.emptyTitle}>
-              {t('home.noMeals')}
-            </Text>
-
-            <Text style={styles.emptyText}>
-              {t('home.noMealsDesc')}
-            </Text>
-          </View>
-        )}
-        
-
-        {/* DAILY AI ACTIONS */}
-
-        {dailyActions.length > 0 ? (
-          <View style={styles.actionsCard}>
-            <View style={styles.cardHeader}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>
-                  {'✅ ' + t('home.todayActions')}
-                </Text>
-
-                <Text style={styles.cardSubtitle}>
-                  {t('home.actionsSubtitle')}
-                </Text>
+  
+              {/* Summary */}
+              <View style={styles.sectionSummary}>
+                <View style={styles.sectionSummaryBody}>
+                  <Text style={styles.sectionSummaryTitle} numberOfLines={2}>
+                    {t('home.shifaPrepared', { count: allMeals.length })}
+                  </Text>
+  
+                  <Text style={styles.sectionSummaryText}>
+                    {t('home.mealChoose')}
+                  </Text>
+                </View>
               </View>
-
-              <AiBadge text={t("home.actionsBadge")} />
-            </View>
-
-            {dailyActions.map((item, index) => {
-              const actionText =
-                typeof item === 'string'
-                  ? item
-                  : item.action;
-
-              const reasonText =
-                typeof item === 'string'
-                  ? ''
-                  : item.reason;
-
-              return (
-                <View
-                  key={`${actionText}-${index}`}
-                  style={styles.actionItem}
-                >
-                  <View style={styles.actionNumber}>
-                    <Text style={styles.actionNumberText}>
-                      {index + 1}
-                    </Text>
-                  </View>
-
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.actionText}>
-                      {actionText}
-                    </Text>
-
-                    {reasonText ? (
-                      <Text style={styles.actionReason}>
-                        ✨ {reasonText}
-                      </Text>
+  
+              {/* Numbered meal cards */}
+              {(mealsExpanded ? allMeals : allMeals.slice(0, 2)).map(
+                (meal, index) => (
+                  <View
+                    key={`${meal.title || meal.name}-${index}`}
+                    style={styles.itemCard}
+                  >
+                    <View style={styles.itemTop}>
+                      <View style={styles.itemNumber}>
+                        <Text style={styles.itemNumberText}>{index + 1}</Text>
+                      </View>
+  
+                      <View style={styles.itemTitleWrap}>
+                        <Text style={styles.itemLabel} numberOfLines={1}>
+                          {t('home.mealIdea')} {index + 1}
+                        </Text>
+  
+                        <Text style={styles.itemTitle} numberOfLines={2}>
+                          {stripEmoji(meal.title || meal.name) || t('home.mealIdea')}
+                        </Text>
+                      </View>
+  
+                      <View style={styles.itemPill}>
+                        <Text style={styles.itemPillText} numberOfLines={1}>
+                          {t('home.mealBadge')}
+                        </Text>
+                      </View>
+                    </View>
+  
+                    {meal.recommendation ? (
+                      <>
+                        <Text style={styles.itemSectionLabel}>
+                          {t('home.recommendation')}
+                        </Text>
+  
+                        <Text style={styles.itemBodyText}>
+                          {stripEmoji(meal.recommendation)}
+                        </Text>
+                      </>
+                    ) : null}
+  
+                    {meal.reason ? (
+                      <View style={styles.reasonBox}>
+                        <Text style={styles.reasonTitle}>
+                          {t('home.whyFits')}
+                        </Text>
+  
+                        <Text style={styles.reasonText}>{stripEmoji(meal.reason)}</Text>
+                      </View>
                     ) : null}
                   </View>
-                </View>
-              );
-            })}
-          </View>
-        ) : null}
+                )
+              )}
+  
+              {/* Show more / less */}
+              {allMeals.length > 2 ? (
+                <TouchableOpacity
+                  style={styles.planExpandButton}
+                  onPress={() => setMealsExpanded(current => !current)}
+                >
+                  <Text style={styles.planExpandText}>
+                    {mealsExpanded
+                      ? t('home.showFewerMeals')
+                      : t('home.viewAllMeals', { count: allMeals.length })}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          ) : (
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyTitle}>{t('home.noMeals')}</Text>
+  
+              <Text style={styles.emptyText}>{t('home.noMealsDesc')}</Text>
+            </View>
+          )}
+        </Reveal>
 
-        {/* WEEKLY SUMMARY */}
 
-        {(weeklySummary ||
-          weeklyMetrics) && (
+        <Reveal index={6}>
+        {/* PICKED FOR YOU */}
+  
           <View
-            style={
-              styles.weeklyCard
-            }
+            style={styles.sectionHeader}
           >
-            <View
-              style={
-                styles.cardHeader
-              }
-            >
-              <View style={{ flex: 1 }}>
-                <Text
-                  style={
-                    styles.cardTitle
-                  }
-                >
-                  {'✨ ' + t('home.yourWeek')}
-                </Text>
-
-                <Text
-                  style={
-                    styles.cardSubtitle
-                  }
-                >
-                  {t('home.weekTrends')}
-                </Text>
-              </View>
-
-              <AiBadge text={t("home.weeklyInsight")} />
-            </View>
-
-            <View
-              style={
-                styles.weeklyStatsRow
-              }
-            >
-              <View
-                style={
-                  styles.weeklyStat
-                }
-              >
-                <Text
-                  style={
-                    styles
-                      .weeklyStatValue
-                  }
-                >
-                  {weeklyMetrics
-                    ?.current_checkin_days ??
-                    0}
-                </Text>
-
-                <Text
-                  style={
-                    styles
-                      .weeklyStatLabel
-                  }
-                >
-                  {t('home.activeDays')}
-                </Text>
-              </View>
-
-              <View
-                style={
-                  styles.weeklyStat
-                }
-              >
-                <Text
-                  style={
-                    styles
-                      .weeklyStatValue
-                  }
-                >
-                  {weeklyMetrics
-                    ?.activity_change_percent !==
-                    null &&
-                  weeklyMetrics
-                    ?.activity_change_percent !==
-                    undefined
-                    ? `${
-                        weeklyMetrics
-                          .activity_change_percent >
-                        0
-                          ? '+'
-                          : ''
-                      }${
-                        weeklyMetrics
-                          .activity_change_percent
-                      }%`
-                    : '—'}
-                </Text>
-
-                <Text
-                  style={
-                    styles
-                      .weeklyStatLabel
-                  }
-                >
-                  {t('home.activityChange')}
-                </Text>
-              </View>
-
-              <View
-                style={
-                  styles.weeklyStat
-                }
-              >
-                <Text
-                  style={
-                    styles
-                      .weeklyStatValue
-                  }
-                >
-                  {weeklyMetrics
-                    ?.current_sugar_days ??
-                    0}
-                </Text>
-
-                <Text
-                  style={
-                    styles
-                      .weeklyStatLabel
-                  }
-                >
-                  {t('home.sugarDays')}
-                </Text>
-              </View>
-            </View>
-
-            {weeklySummary ? (
-              <View
-                style={
-                  styles.weeklyInsightBox
-                }
-              >
-                <Text
-                  style={
-                    styles
-                      .weeklyInsightTitle
-                  }
-                >
-                  {'🤖 ' + t('home.shifaInsight')}
-                </Text>
-
-                <Text
-                  style={
-                    styles
-                      .weeklyInsightText
-                  }
-                >
-                  {weeklySummary}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-        )}
-
-
-        {/* AI LOYALTY COACH */}
-
-        <View style={styles.loyaltyCard}>
-          <View style={styles.loyaltyTop}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.loyaltyCoachLabel}>
-                {'⭐ ' + t('home.loyaltyCoach')}
+              <Text
+                style={styles.sectionTitle}
+              >
+                {t('home.pickedForYou')}
               </Text>
-
-              <Text style={styles.loyaltyLevel}>
-                {loyaltyProgress?.current_level ||
-                  loyalty?.level ||
-                  'Bronze'}{' '}
-                {t('home.member')}
-              </Text>
-
-              <Text style={styles.loyaltyPoints}>
-                {points} pts
+  
+              <Text
+                style={
+                  styles.sectionSubtitle
+                }
+              >
+                {t('home.productsDesc')}
               </Text>
             </View>
-
+  
             <TouchableOpacity
-              style={styles.secondaryButton}
               onPress={() =>
                 navigation.navigate(
-                  'Rewards'
+                  'Store'
                 )
               }
             >
-              <Text style={styles.secondaryButtonText}>
-                {t('profile.viewRewards') + (isRTL ? ' ←' : ' →')}
+              <Text
+                style={styles.seeAll}
+              >
+                {t('common.seeAll') + (isRTL ? ' ←' : ' →')}
               </Text>
             </TouchableOpacity>
           </View>
-
-          <View style={styles.progressTrack}>
+  
+          {recLoading ? (
+            <View style={[styles.emptyCard, { alignItems: 'center', paddingVertical: 28 }]}>
+              <ActivityIndicator size="small" color="#1D9E75" />
+              <Text style={[styles.emptyText, { marginTop: 12, color: '#1D9E75', fontWeight: '600' }]}>
+                {t('home.preparingRecs')}
+              </Text>
+            </View>
+          ) : products.length === 0 ? (
             <View
-              style={[
-                styles.progressFill,
-                {
-                  width:
-                    `${clampPercent(
-                      loyaltyProgress
-                        ?.progress_percent ||
-                        0
-                    )}%`,
-                },
-              ]}
-            />
-          </View>
-
-          <View style={styles.loyaltyProgressRow}>
-            <Text style={styles.supportText}>
-              {loyaltyProgress?.next_level
-                ? t('rewards.pointsTo', { points: loyaltyProgress.points_to_next_level, level: loyaltyProgress.next_level })
-                : loyaltyProgress
-                  ? 'Highest loyalty level reached 🏆'
-                  : 'Loyalty details are temporarily unavailable.'}
-            </Text>
-
-            {loyaltyProgress?.progress_percent !==
-              null &&
-            loyaltyProgress?.progress_percent !==
-              undefined ? (
-              <Text style={styles.loyaltyProgressPercent}>
-                {Math.round(
-                  loyaltyProgress.progress_percent
-                )}
-                %
+              style={styles.emptyCard}
+            >
+              <Text
+                style={
+                  styles.emptyTitle
+                }
+              >
+                {t('home.noProducts')}
               </Text>
-            ) : null}        
-          </View>
-
-          {loyaltyMessageVisible &&
-          loyaltyMessage ? (
-            <View style={styles.loyaltyMessageBox}>
-              <View style={styles.loyaltyMessageHeader}>
-                <Text style={styles.loyaltyMessageEmoji}>
-                  🤖
-                </Text>
-
-                <Text style={styles.loyaltyMessageTitle}>
-                  {t('home.loyaltyInsight')}
-                </Text>
-              </View>
-
-              <Text style={styles.loyaltyMessageText}>
-                {loyaltyMessage}
+  
+              <Text
+                style={
+                  styles.emptyText
+                }
+              >
+                {t('home.noProductsDesc')}
               </Text>
             </View>
-          ) : null}
-
-          <View style={styles.earningOpportunities}>
-            <Text style={styles.earningTitle}>
-              {'✨ ' + t('home.earningOpportunities')}
-            </Text>
-
-            <View style={styles.earningRow}>
-              <View style={styles.earningIconBox}>
-                <Text style={styles.earningEmoji}>
-                  📋
-                </Text>
-              </View>
-
-              <View style={{ flex: 1 }}>
-                <Text style={styles.earningAction}>
-                  {t('home.earnCheckin')}
-                </Text>
-
-                <Text style={styles.earningDescription}>
-                  {t('home.earnCheckinDesc')}
-                </Text>
-              </View>
-
-              <Text style={styles.earningPoints}>
-                +10 pts
-              </Text>
-            </View>
-
-            {products.some(
-              product =>
-                Number(
-                  product.loyalty
-                    ?.reward_points || 0
-                ) > 0
-            ) ? (
-              <View style={styles.earningRow}>
-                <View style={styles.earningIconBox}>
-                  <Text style={styles.earningEmoji}>
-                    🎁
-                  </Text>
-                </View>
-
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.earningAction}>
-                    {t('home.exploreProduct')}
-                  </Text>
-
-                  <Text style={styles.earningDescription}>
-                    {t('home.bonusDesc')}
-                  </Text>
-                </View>
-
-                <Text style={styles.earningPoints}>
-                  {t('home.bonus')}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-        </View>
-
-        {/* PRODUCTS */}
-
-        <View
-          style={styles.sectionHeader}
-        >
-          <View style={{ flex: 1 }}>
-            <Text
-              style={styles.sectionTitle}
+          ) : (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              decelerationRate="fast"
+              snapToInterval={PRODUCT_CARD_WIDTH + 12}
+              contentContainerStyle={styles.pickedRow}
             >
-              {'🤖 ' + t('home.selectedByShifa')}
-            </Text>
-
-            <Text
-              style={
-                styles.sectionSubtitle
-              }
-            >
-              {t('home.productsDesc')}
-            </Text>
-          </View>
-
-          <TouchableOpacity
-            onPress={() =>
-              navigation.navigate(
-                'Store'
-              )
-            }
-          >
-            <Text
-              style={styles.seeAll}
-            >
-              {t('common.seeAll') + (isRTL ? ' ←' : ' →')}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {products.length === 0 ? (
-          <View
-            style={styles.emptyCard}
-          >
-            <Text
-              style={
-                styles.emptyEmoji
-              }
-            >
-              🌿
-            </Text>
-
-            <Text
-              style={
-                styles.emptyTitle
-              }
-            >
-              {t('home.noProducts')}
-            </Text>
-
-            <Text
-              style={
-                styles.emptyText
-              }
-            >
-              {t('home.noProductsDesc')}
-            </Text>
-          </View>
-        ) : (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={
-              false
-            }
-            contentContainerStyle={
-              styles.productsRow
-            }
-          >
-            {products.map(product => {
-              const rewardPoints =
-                Number(
-                  product.loyalty
-                    ?.reward_points ||
-                    0
-                );
-
-              return (
-                <TouchableOpacity
-                  key={product.id}
-                  style={
-                    styles.productCard
-                  }
-                  onPress={() =>
-                    setSelectedProduct(
-                      product
-                    )
-                  }
-                >
-                  <View
-                    style={
-                      styles.productTopRow
-                    }
+              {products.map((product, index) => (
+                <Reveal key={product.id} index={index}>
+                  <PressScale
+                    style={styles.pickedTile}
+                    onPress={() => setSelectedProduct(product)}
                   >
-                    <View
-                      style={
-                        styles
-                          .productEmojiCircle
-                      }
-                    >
+                    <View style={styles.pickedTileImage}>
                       {product.image_url ? (
                         <Image
                           source={{ uri: product.image_url }}
@@ -2195,225 +1731,280 @@ export default function HomeScreen({
                           resizeMode="cover"
                         />
                       ) : (
-                        <Text
-                          style={
-                            styles
-                              .productEmoji
-                          }
-                        >
-                          {
-                            product
-                              .image_emoji
-                          }
+                        <Text style={styles.pickedInitial}>
+                          {product.name.charAt(0)}
                         </Text>
                       )}
-                    </View>
 
-                  </View>
-
-                  <Text
-                    style={
-                      styles.productName
-                    }
-                    numberOfLines={2}
-                  >
-                    {product.name}
-                  </Text>
-
-                  <Text
-                    style={
-                      styles.productPrice
-                    }
-                  >
-                    {product.price
-                      ? `${product.price} ${product.currency}`
-                      : t('home.viewProduct')}
-                  </Text>
-
-
-                  {product.loyalty ? (
-                    <View style={styles.productRewardBox}>
-                      {rewardPoints > 0 ? (
-                        <Text style={styles.productRewardTitle}>
-                          🎁 +{rewardPoints} points
-                        </Text>
+                      {index === 0 ? (
+                        <View style={styles.pickedTopBadge}>
+                          <Ionicons name="sparkles" size={11} color="#FFFFFF" />
+                          <Text style={styles.pickedTopBadgeText}>
+                            {t('home.bestMatch')}
+                          </Text>
+                        </View>
                       ) : null}
 
-                      {product.loyalty.message ? (
-                        <Text style={styles.productRewardMessage}>
-                          {product.loyalty.message}
-                        </Text>
-                      ) : product.loyalty.next_level ? (
-                        <Text style={styles.productRewardText}>
-                          {product.loyalty.points_to_next_level}
-                          {' points to '}
-                          {product.loyalty.next_level}
-                        </Text>
+                      {product.price !== null && product.old_price ? (
+                        <View style={styles.pickedSaleBadge}>
+                          <Text style={styles.pickedSaleBadgeText}>
+                            {`-${Math.round((1 - Number(product.price) / Number(product.old_price)) * 100)}%`}
+                          </Text>
+                        </View>
                       ) : null}
                     </View>
-                  ) : null}
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        )}
+
+                    <Text style={styles.pickedTileName} numberOfLines={2}>
+                      {product.name}
+                    </Text>
+
+                    {product.reason ? (
+                      <Text style={styles.pickedTileReason} numberOfLines={2}>
+                        {product.reason}
+                      </Text>
+                    ) : null}
+
+                    <View style={styles.pickedTileFooter}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.pickedTilePrice} numberOfLines={1}>
+                          {product.price !== null
+                            ? `${product.price} ${product.currency}`
+                            : t('home.viewProduct')}
+                        </Text>
+
+                        {product.price !== null && product.old_price ? (
+                          <Text style={styles.pickedOldPrice} numberOfLines={1}>
+                            {product.old_price} {product.currency}
+                          </Text>
+                        ) : null}
+                      </View>
+
+                      <View style={styles.pickedTileArrow}>
+                        <Ionicons
+                          name={isRTL ? 'arrow-back' : 'arrow-forward'}
+                          size={16}
+                          color="#FFFFFF"
+                        />
+                      </View>
+                    </View>
+                  </PressScale>
+                </Reveal>
+              ))}
+            </ScrollView>
+          )}
+        </Reveal>
 
 
         {/* SAFETY */}
 
         {warnings.length > 0 ? (
-          <TouchableOpacity
-            style={styles.safetyCard}
-            onPress={() =>
-              setSafetyVisible(true)
-            }
-          >
-            <View
-              style={styles.safetyIcon}
+          <Reveal index={7}>
+            <PressScale
+              style={styles.safetyCard}
+              onPress={() => setSafetyVisible(true)}
             >
-              <Text
-                style={
-                  styles.safetyEmoji
-                }
-              >
-                🛡️
-              </Text>
-            </View>
+              <IconBubble
+                name="shield-checkmark-outline"
+                color="#9C6910"
+                tint="#FCEBC4"
+              />
 
-            <View style={{ flex: 1 }}>
-              <Text
-                style={
-                  styles.safetyTitle
-                }
-              >
-                {t('home.safety')}
-              </Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.safetyTitle}>
+                  {t('home.safety')}
+                </Text>
 
-              <Text
-                style={
-                  styles.safetyText
-                }
-              >
-                {warnings.length === 1
-                  ? t('home.safetyNote1')
-                  : t('home.safetyNoteN', { count: warnings.length })}
-              </Text>
-            </View>
+                <Text style={styles.safetyText}>
+                  {warnings.length === 1
+                    ? t('home.safetyNote1')
+                    : t('home.safetyNoteN', { count: warnings.length })}
+                </Text>
+              </View>
 
-            <Text
-              style={
-                styles.setupArrow
-              }
-            >
-              ›
-            </Text>
-          </TouchableOpacity>
+              <Ionicons name="chevron-forward" size={20} color="#9C6910" />
+            </PressScale>
+          </Reveal>
         ) : null}
 
 
-        {/* INLINE DASHBOARD */}
+        {/* QUICK ACTIONS */}
 
-        <View
-          style={styles.sectionHeader}
-        >
-          <View>
-            <Text
-              style={styles.sectionTitle}
-            >
-              {'📊 ' + t('home.healthDashboard')}
-            </Text>
+        <Reveal index={8}>
+          <View style={styles.sectionHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.sectionTitle}>
+                {t('home.quickActions')}
+              </Text>
 
-            <Text
-              style={
-                styles.sectionSubtitle
-              }
-            >
-              {t('home.dashboardDesc')}
-            </Text>
+              <Text style={styles.sectionSubtitle}>
+                {t('home.quickDesc')}
+              </Text>
+            </View>
           </View>
-        </View>
 
-        <View style={styles.kpiGrid}>
-          <MetricCard
-            emoji="🍽️"
-            value={
-              caloriesIn !== null
-                ? compactNumber(caloriesIn)
-                : '—'
-            }
-            label={t("home.caloriesEaten")}
-          />
+          <View style={styles.quickActions}>
+            {[
+              {
+                icon: 'camera-outline',
+                color: '#087E60',
+                tint: '#E5F8F2',
+                label: t('home.scanMeal'),
+                route: 'Meal',
+              },
+              {
+                icon: 'footsteps-outline',
+                color: '#2F6FD6',
+                tint: '#E7F0FD',
+                label: t('home.steps'),
+                route: 'Steps',
+              },
+              {
+                icon: 'flag-outline',
+                color: '#B7791F',
+                tint: '#FDF3E1',
+                label: hasWeightGoal
+                  ? t('home.weightGoal')
+                  : t('home.setWeightGoal'),
+                route: 'Profile',
+              },
+              {
+                icon: 'people-outline',
+                color: '#C2417A',
+                tint: '#FCE9F1',
+                label: t('home.community'),
+                route: 'Community',
+              },
+            ].map(item => (
+              <PressScale
+                key={item.route}
+                style={styles.quickTile}
+                wrapperStyle={styles.quickTileWrap}
+                onPress={() => navigation.navigate(item.route)}
+              >
+                <IconBubble
+                  name={item.icon}
+                  color={item.color}
+                  tint={item.tint}
+                  size={64}
+                  iconSize={32}
+                />
 
-          <MetricCard
-            emoji="🔥"
-            value={
-              caloriesBurned !== null
-                ? compactNumber(caloriesBurned)
-                : '—'
-            }
-            label={t("home.caloriesBurned")}
-          />
+                <Text style={styles.quickTileLabel} numberOfLines={2}>
+                  {item.label}
+                </Text>
 
-          <MetricCard
-            emoji="😊"
-            value={
-              consistency !== null
-                ? `${Math.round(consistency)}%`
-                : '—'
-            }
-            label={t("home.consistency")}
-          />
+                {item.route === 'Profile' && !hasWeightGoal ? (
+                  <Text style={styles.quickTileHint} numberOfLines={1}>
+                    {t('home.addTarget')}
+                  </Text>
+                ) : null}
+              </PressScale>
+            ))}
+          </View>
 
-          <MetricCard
-            emoji={
-              weightTrend === 'possible loss'
-                ? '↘'
-                : weightTrend === 'possible gain'
-                  ? '↗'
-                  : '→'
-            }
-            value={
-              weeklyChange !== null
-                ? `${weeklyChange} kg`
-                : '—'
-            }
-            label={t("home.weeklyTrend")}
-          />
-        </View>
+          {hasWeightGoal ? (
+            <PressScale
+              style={styles.goalCard}
+              onPress={() => navigation.navigate('Profile')}
+            >
+              <View style={styles.goalTopRow}>
+                <Text style={styles.goalTitle}>
+                  {t('home.weightGoal')}
+                </Text>
 
-        <TouchableOpacity
-          style={
-            styles.dashboardToggle
-          }
-          onPress={() =>
-            setDashboardExpanded(
-              current => !current
-            )
-          }
-        >
-          <Text
-            style={
-              styles
-                .dashboardToggleText
-            }
+                <Text style={styles.goalPercent}>
+                  {Math.round(Number(weightGoal.progress_percent) || 0)}%
+                </Text>
+              </View>
+
+              <ProgressBar percent={weightGoal.progress_percent} />
+
+              <View style={styles.goalBottomRow}>
+                <Text style={styles.goalMeta}>
+                  {weightGoal.current_weight ?? profile?.weight ?? '—'} kg
+                  {' → '}
+                  {weightGoal.target_weight ?? '—'} kg
+                </Text>
+
+                <Text style={styles.goalMeta}>
+                  {remaining <= 0
+                    ? t('home.goalAchieved')
+                    : t('home.kgRemaining', { kg: remaining.toFixed(1) })}
+                </Text>
+              </View>
+            </PressScale>
+          ) : null}
+        </Reveal>
+
+
+        {/* DASHBOARD */}
+
+        <Reveal index={9}>
+          <View style={styles.sectionHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.sectionTitle}>
+                {t('home.healthDashboard')}
+              </Text>
+
+              <Text style={styles.sectionSubtitle}>
+                {t('home.dashboardDesc')}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.kpiGrid}>
+            <MetricCard
+              icon="restaurant-outline"
+              value={compactNumber(caloriesIn)}
+              label={t('home.caloriesEaten')}
+            />
+
+            <MetricCard
+              icon="flame-outline"
+              value={compactNumber(caloriesBurned)}
+              label={t('home.caloriesBurned')}
+            />
+
+            <MetricCard
+              icon="pulse-outline"
+              value={
+                consistency !== null
+                  ? `${Math.round(consistency)}%`
+                  : '—'
+              }
+              label={t('home.consistency')}
+            />
+
+            <MetricCard
+              icon={weightTrendIcon}
+              value={
+                weeklyChange !== null
+                  ? `${weeklyChange} kg`
+                  : '—'
+              }
+              label={t('home.weeklyTrend')}
+            />
+          </View>
+
+          <PressScale
+            style={styles.dashboardToggle}
+            onPress={() => setDashboardExpanded(current => !current)}
           >
-            {dashboardExpanded
-              ? t('home.hideGraphs')
-              : t('home.viewGraphs')}
-          </Text>
+            <Ionicons name="stats-chart-outline" size={16} color="#087E60" />
 
-          <Text
-            style={
-              styles
-                .dashboardToggleArrow
-            }
-          >
-            {dashboardExpanded
-              ? '⌃'
-              : '⌄'}
-          </Text>
-        </TouchableOpacity>
+            <Text style={styles.dashboardToggleText}>
+              {dashboardExpanded
+                ? t('home.hideGraphs')
+                : t('home.viewGraphs')}
+            </Text>
 
+            <Ionicons
+              name={dashboardExpanded ? 'chevron-up' : 'chevron-down'}
+              size={18}
+              color="#087E60"
+            />
+          </PressScale>
+        </Reveal>
 
         {dashboardExpanded && (
           <View
@@ -2434,7 +2025,7 @@ export default function HomeScreen({
                     styles.graphTitle
                   }
                 >
-                  🔥 Calories
+                  {t('home.graphCalories')}
                 </Text>
 
                 <Text
@@ -2455,11 +2046,11 @@ export default function HomeScreen({
             <View style={styles.graphCard}>
                <View style={styles.graphHeader}>
                   <Text style={styles.graphTitle}>
-                     🔥 Calories burned
+                     {t('home.caloriesBurned')}
                   </Text>
 
                   <Text style={styles.graphSubtitle}>
-                     Last 7 days
+                     {t('home.last7')}
                   </Text>
                </View>
 
@@ -2483,7 +2074,7 @@ export default function HomeScreen({
                     styles.graphTitle
                   }
                 >
-                  ⚖️ Weight
+                  {t('home.weight')}
                 </Text>
 
                 <Text
@@ -2515,7 +2106,7 @@ export default function HomeScreen({
                     styles.graphTitle
                   }
                 >
-                  😊 Consistency
+                  {t('home.consistency')}
                 </Text>
 
                 <Text
@@ -2549,7 +2140,7 @@ export default function HomeScreen({
                     styles.graphTitle
                   }
                 >
-                  📋 Check-ins
+                  {t('home.graphCheckins')}
                 </Text>
 
                 <Text
@@ -2557,7 +2148,7 @@ export default function HomeScreen({
                     styles.graphSubtitle
                   }
                 >
-                  {t('home.checkinTitle')} count
+                  {t('home.graphCheckinsDesc')}
                 </Text>
               </View>
 
@@ -2570,300 +2161,81 @@ export default function HomeScreen({
         )}
 
 
-        {/* QUICK ACTIONS */}
-
-        <View
-          style={styles.sectionHeader}
-        >
-          <View>
-            <Text
-              style={styles.sectionTitle}
-            >
-              {t('home.quickActions')}
-            </Text>
-
-            <Text
-              style={
-                styles.sectionSubtitle
-              }
-            >
-              {t('home.quickDesc')}
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.quickActions}>
-          {[
-            {
-              emoji: '🤖',
-              label: t('home.askShifa'),
-              route: 'Chat',
-            },
-            {
-              emoji: '📸',
-              label: t('home.scanMeal'),
-              route: 'Meal',
-            },
-            {
-              emoji: '👟',
-              label: t('home.steps'),
-              route: 'Steps',
-            },
-            {
-              emoji: '📖',
-              label: t('home.journal'),
-              route: 'Journal',
-            },
-            {
-              emoji: '🎯',
-              label: hasWeightGoal
-                ? t('home.weightGoal')
-                : t('home.setWeightGoal'),
-              route: 'Profile',
-              isWeightGoal: true,
-            },
-            {
-              emoji: '👥',
-              label: t('home.community'),
-              route: 'Community',
-            },
-          ].map(item => (
-            <TouchableOpacity
-              key={`${item.route}-${item.label}`}
-              style={[
-                styles.quickAction,
-                item.isWeightGoal &&
-                  hasWeightGoal &&
-                  styles.weightGoalQuickAction,
-              ]}
-              onPress={() =>
-                navigation.navigate(item.route)
-              }
-            >
-              <Text style={styles.quickActionEmoji}>
-                {item.emoji}
-              </Text>
-        
-              <Text style={styles.quickActionLabel}>
-                {item.label}
-              </Text>
-        
-              {item.isWeightGoal && hasWeightGoal ? (
-                <>
-                  <Text style={styles.quickActionProgress}>
-                    {Math.round(
-                      Number(weightGoal.progress_percent) || 0
-                    )}
-                    % completed
-                  </Text>
-
-                  <View style={styles.quickProgressTrack}>
-                    <View
-                      style={[
-                        styles.quickProgressFill,
-                        {
-                          width: `${clampPercent(
-                            weightGoal.progress_percent
-                          )}%`,
-                        },
-                      ]}
-                    />
-                  </View>
-
-                  <Text style={styles.quickActionRemaining}>
-                    {weightGoal.current_weight ?? profile?.weight ?? '—'} kg
-                    {' → '}
-                    {weightGoal.target_weight ?? '—'} kg
-                  </Text>
-
-                  
-
-                  <Text style={styles.quickActionRemaining}>
-                    {remaining <= 0
-                      ? '🎉 Goal achieved!'
-                      : `${remaining.toFixed(1)} kg remaining`}
-                  </Text>
-                </>
-              ) : null}
-
-              {item.isWeightGoal && !hasWeightGoal ? (
-                <Text style={styles.quickActionRemaining}>
-                  {t('home.addTarget')}
-                </Text>
-              ) : null}
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        {/* ACHIEVEMENTS */}
-
-        {visibleAchievements.length >
-        0 ? (
-          <>
-            <View
-              style={
-                styles.sectionHeader
-              }
-            >
-              <View>
-                <Text
-                  style={
-                    styles.sectionTitle
-                  }
-                >
-                  🏆 Achievements
-                </Text>
-
-                <Text
-                  style={
-                    styles
-                      .sectionSubtitle
-                  }
-                >
-                  {t('home.achDesc')}
-                </Text>
-              </View>
-            </View>
-
-            <View
-              style={
-                styles.achievementsRow
-              }
-            >
-              {visibleAchievements.map(
-                item => (
-                  <View
-                    key={item.title}
-                    style={
-                      styles
-                        .achievementCard
-                    }
-                  >
-                    <Text
-                      style={
-                        styles
-                          .achievementEmoji
-                      }
-                    >
-                      {item.emoji}
-                    </Text>
-
-                    <Text
-                      style={
-                        styles
-                          .achievementTitle
-                      }
-                    >
-                      {item.title}
-                    </Text>
-
-                    <Text
-                      style={
-                        styles
-                          .achievementSubtitle
-                      }
-                    >
-                      {item.subtitle}
-                    </Text>
-                  </View>
-                )
-              )}
-            </View>
-          </>
-        ) : null}
 
 
         {/* PROFILE */}
 
-        <View
-          style={styles.sectionHeader}
-        >
-          <View style={{ flex: 1 }}>
-            <Text
-              style={styles.sectionTitle}
-            >
-              {t('home.yourProfile')}
-            </Text>
+        <Reveal index={10}>
+          <View style={styles.sectionHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.sectionTitle}>
+                {t('home.yourProfile')}
+              </Text>
 
-            <Text
-              style={
-                styles.sectionSubtitle
-              }
-            >
-              {t('home.profileDesc')}
-            </Text>
+              <Text style={styles.sectionSubtitle}>
+                {t('home.profileDesc')}
+              </Text>
+            </View>
+
+            <TouchableOpacity onPress={() => navigation.navigate('Profile')}>
+              <Text style={styles.seeAll}>
+                {t('profile.editProfile') + (isRTL ? ' ←' : ' →')}
+              </Text>
+            </TouchableOpacity>
           </View>
 
-          <TouchableOpacity
-            onPress={() =>
-              navigation.navigate(
-                'Profile'
-              )
-            }
-          >
-            <Text
-              style={styles.seeAll}
-            >
-              {t('profile.editProfile') + (isRTL ? ' ←' : ' →')}
-            </Text>
-          </TouchableOpacity>
-        </View>
+          <View style={styles.profileRow}>
+            <MetricCard
+              icon="scale-outline"
+              value={`${profile?.weight || '—'} ${profile?.weight_unit || 'kg'}`}
+              label={t('home.weight')}
+            />
 
-        <View
-          style={styles.profileRow}
-        >
-          <MetricCard
-            emoji="⚖️"
-            value={`${profile?.weight || '—'}${profile?.weight_unit || 'kg'}`}
-            label={t("home.weight")}
-          />
+            <MetricCard
+              icon="resize-outline"
+              value={`${profile?.height || '—'} ${profile?.height_unit || 'cm'}`}
+              label={t('home.height')}
+            />
 
-          <MetricCard
-            emoji="📏"
-            value={`${profile?.height || '—'}${profile?.height_unit || 'cm'}`}
-            label={t("home.height")}
-          />
-
-          <MetricCard
-            emoji="🎯"
-            value={formatLabel(mainGoal, t)}
-            label={t("home.mainGoal")}
-            accent
-          />
-        </View>
-
-        <View style={{ height: 120 }} />
+            <MetricCard
+              icon="flag-outline"
+              value={formatLabel(mainGoal, t)}
+              label={t('home.mainGoal')}
+              accent
+            />
+          </View>
+        </Reveal>
       </ScrollView>
 
 
       {/* FLOATING CHAT */}
 
-      <TouchableOpacity
-        style={styles.floatingChat}
-        onPress={() =>
-          navigation.navigate('Chat')
-        }
-      >
-        <Text
-          style={
-            styles.floatingChatText
-          }
+      <View style={styles.floatingChatWrap} pointerEvents="box-none">
+        <PressScale
+          style={styles.floatingChat}
+          onPress={() => navigation.navigate('Chat')}
         >
-          💬 {t('home.askShifa')}
-        </Text>
-      </TouchableOpacity>
+          <Ionicons name="chatbubble-ellipses" size={18} color="#FFFFFF" />
+          <Text style={styles.floatingChatText}>
+            {t('home.askShifa')}
+          </Text>
+        </PressScale>
+      </View>
 
 
       {/* CHECK-IN MODAL */}
 
       <Modal
         visible={checkInVisible}
-        animationType="slide"
         transparent
-        onRequestClose={() =>
-          setCheckInVisible(false)
-        }
+        animationType="slide"
+        onRequestClose={() => setCheckInVisible(false)}
       >
+        <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            style={{ flex: 1 }}
+          >
         <View
           style={styles.modalOverlay}
         >
@@ -2981,21 +2353,15 @@ export default function HomeScreen({
                   styles.feelingRow
                 }
               >
-                {[
-                  '😔',
-                  '😐',
-                  '🙂',
-                  '😊',
-                  '🤩',
-                ].map(emoji => (
+                {MOODS.map(mood => (
                   <TouchableOpacity
-                    key={emoji}
+                    key={mood}
                     style={[
                       styles
                         .feelingButton,
 
                       checkIn.feeling ===
-                        emoji &&
+                        mood &&
                         styles
                           .feelingButtonActive,
                     ]}
@@ -3004,41 +2370,59 @@ export default function HomeScreen({
                         previous => ({
                           ...previous,
                           feeling:
-                            emoji,
+                            mood,
                         })
                       )
                     }
                   >
                     <Text
-                      style={
+                      style={[
                         styles
-                          .feelingEmoji
-                      }
+                          .feelingText,
+                        checkIn.feeling ===
+                          mood &&
+                          styles
+                            .feelingTextActive,
+                      ]}
+                      numberOfLines={1}
                     >
-                      {emoji}
+                      {t(`home.mood_${mood}`)}
                     </Text>
                   </TouchableOpacity>
                 ))}
               </View>
 
               <TouchableOpacity
-                style={
-                  styles.primaryButton
-                }
+                style={[
+                  styles.primaryButton,
+                  savingCheckin && styles.primaryButtonBusy,
+                ]}
                 onPress={submitCheckIn}
+                disabled={savingCheckin}
               >
-                <Text
-                  style={
-                    styles
-                      .primaryButtonText
-                  }
-                >
-                  {t('home.saveCheckin')}
-                </Text>
+                {savingCheckin ? (
+                  <View style={styles.savingRow}>
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                    <Text style={styles.primaryButtonText}>
+                      {t('home.savingCheckin')}
+                    </Text>
+                  </View>
+                ) : (
+                  <Text
+                    style={
+                      styles
+                        .primaryButtonText
+                    }
+                  >
+                    {t('home.saveCheckin')}
+                  </Text>
+                )}
               </TouchableOpacity>
             </ScrollView>
           </View>
         </View>
+          </KeyboardAvoidingView>
+        </TouchableWithoutFeedback>
       </Modal>
 
 
@@ -3071,10 +2455,6 @@ export default function HomeScreen({
                     styles.modalTitle
                   }
                 >
-                  {
-                    selectedProduct
-                      ?.image_emoji
-                  }{' '}
                   {
                     selectedProduct
                       ?.name
@@ -3112,8 +2492,9 @@ export default function HomeScreen({
               showsVerticalScrollIndicator={
                 false
               }
+              keyboardShouldPersistTaps="handled"
             >
-              <AiBadge text="Why Shifa selected this" />
+              <AiBadge text={t('home.whySelected')} />
 
               <Text
                 style={
@@ -3130,7 +2511,7 @@ export default function HomeScreen({
               >
                 {selectedProduct
                   ?.reason ||
-                  'Selected from your profile and recent interests.'}
+                  t('home.selectedFromProfile')}
               </Text>
 
               {selectedProduct
@@ -3143,7 +2524,7 @@ export default function HomeScreen({
                         .modalSectionTitle
                     }
                   >
-                    🌿 Key benefits
+                    {t('home.keyBenefits')}
                   </Text>
 
                   {selectedProduct.benefits
@@ -3154,7 +2535,7 @@ export default function HomeScreen({
                         index
                       ) => (
                         <Text
-                          key={`${benefit}-${index}`}
+                          key={`benefit-${index}`}
                           style={
                             styles
                               .modalBullet
@@ -3184,13 +2565,9 @@ export default function HomeScreen({
                         .modalRewardTitle
                     }
                   >
-                    🎁 +
-                    {
-                      selectedProduct
-                        .loyalty
-                        .reward_points
-                    }{' '}
-                    loyalty points
+                    {t('home.loyaltyPointsPlus', {
+                      points: selectedProduct.loyalty.reward_points,
+                    })}
                   </Text>
 
                   <Text
@@ -3199,17 +2576,10 @@ export default function HomeScreen({
                         .modalRewardText
                     }
                   >
-                    {
-                      selectedProduct
-                        .loyalty
-                        .points_to_next_level
-                    }{' '}
-                    points left to{' '}
-                    {
-                      selectedProduct
-                        .loyalty
-                        .next_level
-                    }
+                    {t('home.pointsAway', {
+                      points: selectedProduct.loyalty.points_to_next_level,
+                      level: selectedProduct.loyalty.next_level,
+                    })}
                   </Text>
                 </View>
               ) : null}
@@ -3234,7 +2604,7 @@ export default function HomeScreen({
                       .primaryButtonText
                   }
                 >
-                  View product →
+                  {t('home.viewProduct') + (isRTL ? ' ←' : ' →')}
                 </Text>
               </TouchableOpacity>
             </ScrollView>
@@ -3270,8 +2640,7 @@ export default function HomeScreen({
                     styles.modalTitle
                   }
                 >
-                  🛡️ Safety
-                  information
+                  {t('home.safetyInformation')}
                 </Text>
 
                 <Text
@@ -3312,7 +2681,7 @@ export default function HomeScreen({
                   index
                 ) => (
                   <View
-                    key={`${warning}-${index}`}
+                    key={`warning-${index}`}
                     style={
                       styles.warningRow
                     }
@@ -3332,7 +2701,7 @@ export default function HomeScreen({
                           .warningText
                       }
                     >
-                      {warning}
+                      {stripEmoji(warning)}
                     </Text>
                   </View>
                 )
@@ -3347,6 +2716,521 @@ export default function HomeScreen({
 
 
 const styles = StyleSheet.create({
+  iconBubble: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  skeleton: {
+    backgroundColor: '#E6ECE9',
+    borderRadius: 10,
+  },
+
+  pointsPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#FFF8E8',
+    borderRadius: 20,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+
+  pointsPillText: {
+    color: '#6E5A35',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+
+  headerIconButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: '#E5F8F2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  metricIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    backgroundColor: '#E5F8F2',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
+  },
+
+  insightTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+
+  cardTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+
+  workoutIntro: {
+    color: '#6D7471',
+    fontSize: 13,
+    lineHeight: 20,
+    marginTop: 12,
+  },
+
+  metaChipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 12,
+  },
+
+  metaChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#F2F7F5',
+    borderRadius: 20,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    maxWidth: '100%',
+  },
+
+  metaChipText: {
+    color: '#2F4F46',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+
+  workoutSteps: {
+    marginTop: 16,
+  },
+
+  workoutStep: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+
+  workoutStepRail: {
+    alignItems: 'center',
+    width: 28,
+  },
+
+  workoutStepDot: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#F2F7F5',
+    borderWidth: 1.5,
+    borderColor: '#BCEBDD',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  workoutStepDotMain: {
+    backgroundColor: '#00A77B',
+    borderColor: '#00A77B',
+  },
+
+  workoutStepDotText: {
+    color: '#087E60',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+
+  workoutStepDotTextMain: {
+    color: '#FFFFFF',
+  },
+
+  workoutStepLine: {
+    flex: 1,
+    width: 2,
+    minHeight: 12,
+    backgroundColor: '#DDE7E3',
+    marginVertical: 3,
+  },
+
+  workoutStepBody: {
+    flex: 1,
+    paddingBottom: 14,
+    paddingTop: 4,
+  },
+
+  workoutStepLabel: {
+    color: '#087E60',
+    fontSize: 11,
+    fontWeight: '800',
+    marginBottom: 2,
+  },
+
+  workoutStepText: {
+    color: '#1C1C1E',
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '600',
+  },
+
+  workoutStartButton: {
+    marginTop: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#00A77B',
+    borderRadius: 16,
+    paddingVertical: 14,
+  },
+
+  workoutStartText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+
+  quickTileWrap: {
+    flexBasis: '47%',
+    flexGrow: 1,
+  },
+
+  quickTile: {
+    minHeight: 150,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    paddingVertical: 20,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    borderWidth: 1,
+    borderColor: '#EDF2EF',
+    shadowColor: '#173D30',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+
+  quickTileLabel: {
+    color: '#1C1C1E',
+    fontSize: 15,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+
+  quickTileHint: {
+    color: '#858585',
+    fontSize: 11,
+    marginTop: -6,
+    textAlign: 'center',
+  },
+
+  goalCard: {
+    marginHorizontal: 16,
+    marginTop: 10,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#EDF2EF',
+  },
+
+  goalTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+
+  goalTitle: {
+    color: '#1C1C1E',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+
+  goalPercent: {
+    color: '#00A77B',
+    fontSize: 16,
+    fontWeight: '900',
+  },
+
+  goalBottomRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 8,
+  },
+
+  goalMeta: {
+    color: '#6D7471',
+    fontSize: 12,
+  },
+
+  progressTrackLarge: {
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#E9ECEB',
+    overflow: 'hidden',
+  },
+
+  progressFillLarge: {
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#00A77B',
+  },
+  sessionCard: {
+    marginHorizontal: 16,
+    marginTop: 16,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderWidth: 1,
+    borderColor: '#E4ECE8',
+  },
+
+  sessionEyebrow: {
+    color: '#087E60',
+    fontSize: 11,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+
+  sessionTitle: {
+    color: '#1C1C1E',
+    fontSize: 16,
+    fontWeight: '800',
+    marginTop: 4,
+  },
+
+  sessionMeta: {
+    color: '#6D7471',
+    fontSize: 12,
+    marginTop: 4,
+  },
+
+  sessionButton: {
+    backgroundColor: '#00A77B',
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+
+  sessionButtonText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+
+  pickedRow: {
+    paddingHorizontal: 16,
+    paddingBottom: 6,
+    gap: 12,
+  },
+
+  pickedTile: {
+    width: PRODUCT_CARD_WIDTH,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#E4ECE8',
+    shadowColor: '#173D30',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+
+  pickedTileImage: {
+    height: 150,
+    borderRadius: 16,
+    backgroundColor: '#E5F8F2',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+
+  pickedTopBadge: {
+    position: 'absolute',
+    top: 8,
+    start: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#00A77B',
+    borderRadius: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+
+  pickedTopBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+
+  pickedSaleBadge: {
+    position: 'absolute',
+    top: 8,
+    end: 8,
+    backgroundColor: '#E5484D',
+    borderRadius: 12,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+  },
+
+  pickedSaleBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+
+  pickedTileName: {
+    color: '#1C1C1E',
+    fontSize: 14,
+    fontWeight: '800',
+    marginTop: 10,
+    minHeight: 38,
+  },
+
+  pickedTileReason: {
+    color: '#6D7471',
+    fontSize: 11,
+    lineHeight: 15,
+    marginTop: 2,
+    minHeight: 30,
+  },
+
+  pickedTileFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 10,
+    gap: 8,
+  },
+
+  pickedTilePrice: {
+    color: '#00A77B',
+    fontSize: 16,
+    fontWeight: '900',
+  },
+
+  pickedTileArrow: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#00A77B',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  pickedCard: {
+    marginHorizontal: 16,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    borderWidth: 1,
+    borderColor: '#E4ECE8',
+  },
+
+  pickedImageWrap: {
+    width: 84,
+    height: 84,
+    borderRadius: 16,
+    backgroundColor: '#E5F8F2',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+
+  pickedInitial: {
+    color: '#087E60',
+    fontSize: 30,
+    fontWeight: '800',
+  },
+
+  pickedReason: {
+    color: '#6D7471',
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 4,
+  },
+
+  pickedPriceRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 8,
+  },
+
+  pickedOldPrice: {
+    color: '#A6A6A6',
+    fontSize: 12,
+    textDecorationLine: 'line-through',
+  },
+
+  quizStep: {
+    marginTop: 18,
+    backgroundColor: '#E5F8F2',
+    borderRadius: 16,
+    padding: 14,
+  },
+
+  quizStepLabel: {
+    color: '#087E60',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+
+  quizStepQuestion: {
+    color: '#1C1C1E',
+    fontSize: 15,
+    fontWeight: '700',
+    lineHeight: 22,
+    marginTop: 6,
+    marginBottom: 10,
+  },
+
+  quizOption: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: '#E6E8E7',
+    paddingVertical: 11,
+    paddingHorizontal: 12,
+    marginBottom: 8,
+  },
+
+  quizOptionCorrect: {
+    borderColor: '#00A77B',
+  },
+
+  quizOptionWrong: {
+    borderColor: '#E5484D',
+    backgroundColor: '#FFF1F1',
+  },
+
+  quizOptionText: {
+    color: '#363636',
+    fontSize: 14,
+  },
+
+  quizOptionTextCorrect: {
+    color: '#087E60',
+    fontWeight: '800',
+  },
+
+  quizStepResult: {
+    color: '#087E60',
+    fontSize: 13,
+    fontWeight: '700',
+    marginTop: 4,
+  },
   screen: {
     flex: 1,
     backgroundColor: '#F6F8F7',
@@ -3357,7 +3241,11 @@ const styles = StyleSheet.create({
   },
 
   content: {
-    paddingBottom: 32,
+    /*
+     * Keeps the last cards clear of the floating Ask Shifa button:
+     * button offset (22) + button height (~50) + breathing room.
+     */
+    paddingBottom: 140,
   },
 
   loadingContainer: {
@@ -3366,9 +3254,61 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  planCard: {
+    marginHorizontal: 16,
+    marginTop: 16,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: '#E7EEEA',
+    shadowColor: '#173D30',
+    shadowOffset: {
+      width: 0,
+      height: 4,
+    },
+    shadowOpacity: 0.06,
+    shadowRadius: 12,
+    elevation: 2,
+  },
+  planSection: {
+    backgroundColor: '#F7FAF8',
+    borderRadius: 16,
+    padding: 14,
+    marginTop: 10,
+    borderWidth: 1,
+    borderColor: '#EDF2EF',
+  },
 
+  planSectionTitle: {
+    color: '#202C27',
+    fontSize: 14,
+    fontWeight: '800',
+    marginBottom: 5,
+  },
 
+  planSectionText: {
+    color: '#6B7770',
+    fontSize: 12,
+    lineHeight: 19,
+  },
+
+  planExpandButton: {
+    marginTop: 14,
+    paddingVertical: 13,
+    borderRadius: 14,
+    backgroundColor: '#E5F8F2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  planExpandText: {
+    color: '#087E60',
+    fontSize: 13,
+    fontWeight: '800',
+  },
   header: {
+    gap: 10,
     backgroundColor: '#FFFFFF',
     paddingHorizontal: 22,
     paddingTop: 58,
@@ -3402,7 +3342,85 @@ const styles = StyleSheet.create({
   avatarEmoji: {
     fontSize: 25,
   },
+  unifiedPhaseCard: {
+    width: '100%',
+    marginTop: 14,
+    padding: 16,
+    borderRadius: 22,
+    backgroundColor: '#FAFCFB',
+    borderWidth: 1,
+    borderColor: '#E4ECE8',
+    overflow: 'hidden',
+  },
 
+  unifiedPhaseHeader: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+
+  unifiedPhaseNumber: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    backgroundColor: '#00A982',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  unifiedPhaseNumberText: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '900',
+  },
+
+  unifiedPhaseHeading: {
+    flex: 1,
+    marginHorizontal: 12,
+  },
+
+  unifiedPhaseLabel: {
+    color: '#00A982',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+
+  unifiedPhaseTitle: {
+    marginTop: 2,
+    color: '#1C1C1E',
+    fontSize: 18,
+    fontWeight: '900',
+  },
+
+  phaseMediaContent: {
+    width: '100%',
+  },
+
+  phaseExerciseInfo: {
+    width: '100%',
+    marginBottom: 2,
+  },
+
+  phaseExerciseName: {
+    color: '#1C1C1E',
+    fontSize: 14,
+    lineHeight: 21,
+    fontWeight: '700',
+  },
+
+  phaseExerciseDose: {
+    marginTop: 3,
+    color: '#737876',
+    fontSize: 12,
+    lineHeight: 18,
+  },
+
+  phaseFallbackText: {
+    color: '#737876',
+    fontSize: 13,
+    lineHeight: 20,
+  },
 
   heroCard: {
     marginHorizontal: 16,
@@ -3410,6 +3428,49 @@ const styles = StyleSheet.create({
     backgroundColor: '#00A77B',
     borderRadius: 24,
     padding: 20,
+    overflow: 'hidden',
+    shadowColor: '#00A77B',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.25,
+    shadowRadius: 18,
+    elevation: 6,
+  },
+
+  heroBlobLarge: {
+    position: 'absolute',
+    width: 220,
+    height: 220,
+    borderRadius: 110,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    top: -90,
+    end: -70,
+  },
+
+  heroBlobSmall: {
+    position: 'absolute',
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    bottom: -50,
+    start: -30,
+  },
+
+  heroSkeleton: {
+    backgroundColor: 'rgba(255,255,255,0.25)',
+  },
+
+  heroFocusLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+
+  liveDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#FFFFFF',
   },
 
   heroHeader: {
@@ -3440,6 +3501,9 @@ const styles = StyleSheet.create({
   },
 
   livePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     backgroundColor:
       'rgba(255,255,255,0.18)',
     paddingHorizontal: 10,
@@ -3524,18 +3588,49 @@ const styles = StyleSheet.create({
 
   aiBadge: {
     alignSelf: 'flex-start',
-    backgroundColor: '#F1ECFF',
+    backgroundColor: '#E5F8F2',
     paddingHorizontal: 9,
     paddingVertical: 5,
     borderRadius: 20,
   },
 
   aiBadgeText: {
-    color: '#6E56CF',
+    color: '#087E60',
     fontWeight: '700',
     fontSize: 9,
   },
+  phaseExerciseBlock: {
+    width: '100%',
+    marginTop: 14,
+  },
 
+  phaseExerciseInfo: {
+    width: '100%',
+    marginBottom: 2,
+  },
+
+  phaseExerciseName: {
+    color: '#1C1C1E',
+    fontSize: 14,
+    lineHeight: 21,
+    fontWeight: '700',
+    textAlign: 'left',
+  },
+
+  phaseExerciseDose: {
+    marginTop: 3,
+    color: '#737876',
+    fontSize: 12,
+    lineHeight: 18,
+    textAlign: 'left',
+  },
+
+
+
+  exerciseVideo: {
+    width: '100%',
+    height: '100%',
+  },
 
   previewRow: {
     flexDirection: 'row',
@@ -3676,6 +3771,7 @@ const styles = StyleSheet.create({
 
 
   checkInCard: {
+    gap: 12,
     marginHorizontal: 16,
     marginTop: 14,
     backgroundColor: '#FFFFFF',
@@ -3753,9 +3849,11 @@ const styles = StyleSheet.create({
   },
 
   metricLabel: {
-    color: '#858585',
-    fontSize: 9,
-    marginTop: 3,
+    color: '#6D7471',
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '600',
+    marginTop: 4,
     textAlign: 'center',
   },
 
@@ -3919,23 +4017,33 @@ const styles = StyleSheet.create({
   aiReasonBox: {
     marginTop: 16,
     borderRadius: 16,
-    backgroundColor: '#F1ECFF',
+    backgroundColor: '#E5F8F2',
     padding: 13,
   },
 
   aiReasonTitle: {
-    color: '#6E56CF',
+    color: '#087E60',
     fontWeight: '800',
     fontSize: 12,
   },
 
   aiReasonText: {
-    color: '#5C526F',
+    color: '#41675C',
     fontSize: 11,
     lineHeight: 17,
     marginTop: 4,
   },
 
+
+  primaryButtonBusy: {
+    opacity: 0.75,
+  },
+
+  savingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
 
   primaryButton: {
     marginTop: 16,
@@ -4052,7 +4160,7 @@ const styles = StyleSheet.create({
     marginTop: 14,
     borderRadius: 22,
     padding: 18,
-    backgroundColor: '#F4F0FF',
+    backgroundColor: '#E5F8F2',
   },
 
   weeklyStatsRow: {
@@ -4072,13 +4180,13 @@ const styles = StyleSheet.create({
   },
 
   weeklyStatValue: {
-    color: '#5E4AB2',
+    color: '#087E60',
     fontSize: 15,
     fontWeight: '900',
   },
 
   weeklyStatLabel: {
-    color: '#80749E',
+    color: '#41675C',
     fontSize: 8,
     textAlign: 'center',
     marginTop: 3,
@@ -4093,7 +4201,7 @@ const styles = StyleSheet.create({
 
   weeklyInsightTitle: {
     fontSize: 11,
-    color: '#6E56CF',
+    color: '#087E60',
     fontWeight: '800',
   },
 
@@ -4101,7 +4209,7 @@ const styles = StyleSheet.create({
     marginTop: 5,
     fontSize: 12,
     lineHeight: 19,
-    color: '#5C526F',
+    color: '#41675C',
   },
 
 
@@ -4290,6 +4398,7 @@ const styles = StyleSheet.create({
 
 
   safetyCard: {
+    gap: 12,
     marginHorizontal: 16,
     marginTop: 14,
     padding: 15,
@@ -4336,10 +4445,11 @@ const styles = StyleSheet.create({
   dashboardToggle: {
     marginHorizontal: 16,
     marginTop: 11,
-    borderRadius: 18,
-    minHeight: 50,
+    borderRadius: 16,
+    minHeight: 48,
     paddingHorizontal: 16,
-    backgroundColor: '#1C1C1E',
+    gap: 8,
+    backgroundColor: '#E5F8F2',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent:
@@ -4347,7 +4457,8 @@ const styles = StyleSheet.create({
   },
 
   dashboardToggleText: {
-    color: '#FFFFFF',
+    flex: 1,
+    color: '#087E60',
     fontSize: 12,
     fontWeight: '800',
   },
@@ -4438,20 +4549,20 @@ const styles = StyleSheet.create({
 
 
   quickActions: {
-    paddingHorizontal: 16,
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 9,
+    marginHorizontal: 16,
+    columnGap: 12,
+    rowGap: 12,
   },
-
   quickAction: {
-    width: '31.5%',
-    minHeight: 92,
-    borderRadius: 18,
+    width: '48%',
+    height: 155,
     backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 10,
   },
 
   quickActionEmoji: {
@@ -4511,15 +4622,25 @@ const styles = StyleSheet.create({
   },
 
 
-  floatingChat: {
+  floatingChatWrap: {
     position: 'absolute',
-    right: 18,
-    bottom: 22,
+    end: 18,
+    bottom: 18,
+  },
+
+  floatingChat: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     backgroundColor: '#00A77B',
     borderRadius: 28,
-    paddingVertical: 14,
-    paddingHorizontal: 19,
-    elevation: 6,
+    paddingVertical: 13,
+    paddingHorizontal: 18,
+    shadowColor: '#00A77B',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.3,
+    shadowRadius: 12,
+    elevation: 8,
   },
 
   floatingChatText: {
@@ -4644,9 +4765,10 @@ const styles = StyleSheet.create({
   },
 
   feelingButton: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
+    flex: 1,
+    minHeight: 40,
+    paddingHorizontal: 4,
+    borderRadius: 20,
     borderWidth: 1.5,
     borderColor: '#E6E8E7',
     alignItems: 'center',
@@ -4658,8 +4780,15 @@ const styles = StyleSheet.create({
     borderColor: '#00A77B',
   },
 
-  feelingEmoji: {
-    fontSize: 23,
+  feelingText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#626262',
+  },
+
+  feelingTextActive: {
+    color: '#087E60',
+    fontWeight: '800',
   },
 
 
@@ -4691,10 +4820,76 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 18,
   },
+  exerciseMediaCard: {
+    width: '100%',
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 18,
+    backgroundColor: '#FAFCFB',
+    borderWidth: 1,
+    borderColor: '#E4ECE8',
+  },
 
+  exerciseLine: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+
+  exerciseMediaText: {
+    flex: 1,
+  },
+
+  exerciseLineText: {
+    color: '#1C1C1E',
+    fontSize: 14,
+    lineHeight: 21,
+    fontWeight: '700',
+    textAlign: 'left',
+  },
+
+  exerciseDoseText: {
+    marginTop: 4,
+    color: '#737876',
+    fontSize: 12,
+    lineHeight: 18,
+  },
+
+  exerciseEquipmentText: {
+    marginTop: 4,
+    color: '#818683',
+    fontSize: 11,
+  },
+
+  exerciseVideoContainer: {
+    width: '100%',
+    height: 250,
+    marginTop: 12,
+    overflow: 'hidden',
+    borderRadius: 18,
+    backgroundColor: '#F5F1E8',
+  },
+
+
+
+  phaseMediaCard: {
+    marginTop: 12,
+  },
+
+  phaseExerciseName: {
+    color: '#1C1C1E',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+
+  phaseExerciseDose: {
+    marginTop: 4,
+    color: '#6D7471',
+    fontSize: 12,
+  },
 
   workoutEyebrow: {
-    color: '#8A75D3',
+    color: '#087E60',
     fontSize: 9,
     fontWeight: '900',
     letterSpacing: 0.8,
@@ -4814,7 +5009,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 13,
     borderRadius: 17,
-    backgroundColor: '#F1ECFF',
+    backgroundColor: '#E5F8F2',
     marginBottom: 13,
   },
 
@@ -4833,13 +5028,13 @@ const styles = StyleSheet.create({
   },
 
   mealPlanSummaryTitle: {
-    color: '#5E4AB2',
+    color: '#087E60',
     fontSize: 12,
     fontWeight: '900',
   },
 
   mealPlanSummaryText: {
-    color: '#80749E',
+    color: '#41675C',
     fontSize: 10,
     lineHeight: 15,
     marginTop: 3,
@@ -4890,7 +5085,7 @@ const styles = StyleSheet.create({
   },
 
   mealAiPill: {
-    backgroundColor: '#F1ECFF',
+    backgroundColor: '#E5F8F2',
     borderRadius: 18,
     paddingHorizontal: 8,
     paddingVertical: 6,
@@ -4898,7 +5093,7 @@ const styles = StyleSheet.create({
   },
 
   mealAiPillText: {
-    color: '#6E56CF',
+    color: '#087E60',
     fontSize: 8,
     fontWeight: '800',
   },
@@ -4936,7 +5131,7 @@ const styles = StyleSheet.create({
   },
 
   loyaltyCoachLabel: {
-    color: '#6E56CF',
+    color: '#087E60',
     fontSize: 9,
     fontWeight: '900',
     letterSpacing: 0.8,
@@ -4960,7 +5155,7 @@ const styles = StyleSheet.create({
     marginTop: 14,
     borderRadius: 17,
     padding: 14,
-    backgroundColor: '#F1ECFF',
+    backgroundColor: '#E5F8F2',
   },
 
   loyaltyMessageHeader: {
@@ -4974,13 +5169,13 @@ const styles = StyleSheet.create({
   },
 
   loyaltyMessageTitle: {
-    color: '#6E56CF',
+    color: '#087E60',
     fontSize: 12,
     fontWeight: '900',
   },
 
   loyaltyMessageText: {
-    color: '#5C526F',
+    color: '#41675C',
     fontSize: 11,
     lineHeight: 18,
     marginTop: 7,
@@ -5124,5 +5319,281 @@ const styles = StyleSheet.create({
     height: 5,
     borderRadius: 5,
     backgroundColor: '#00A77B',
+  },
+
+  // =========================
+  // SHARED SECTION SYSTEM (Workout + Meals)
+  // =========================
+
+  sectionCard: {
+    marginHorizontal: 16,
+    marginTop: 14,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#E7EEEA',
+    shadowColor: '#173D30',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.06,
+    shadowRadius: 12,
+    elevation: 2,
+  },
+
+  sectionCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+
+  sectionHeaderIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: '#E5F8F2',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginEnd: 10,
+  },
+
+  sectionHeaderEmoji: {
+    fontSize: 20,
+  },
+
+  sectionHeaderTextWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+
+  sectionCardTitle: {
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '800',
+    color: '#1C1C1E',
+  },
+
+  sectionCardSubtitle: {
+    marginTop: 2,
+    fontSize: 12,
+    lineHeight: 17,
+    color: '#858585',
+  },
+
+  sectionBadgeWrap: {
+    flexShrink: 0,
+    maxWidth: '38%',
+    marginStart: 8,
+  },
+
+  sectionSummary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 17,
+    backgroundColor: '#E5F8F2',
+  },
+
+  sectionSummaryIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'flex-start',
+    marginEnd: 10,
+  },
+
+  sectionSummaryEmoji: {
+    fontSize: 20,
+  },
+
+  sectionSummaryBody: {
+    flex: 1,
+    minWidth: 0,
+  },
+
+  sectionSummaryTitle: {
+    color: '#087E60',
+    fontSize: 12,
+    fontWeight: '900',
+  },
+
+  sectionSummaryText: {
+    color: '#41675C',
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 3,
+  },
+
+  summaryChipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 8,
+  },
+
+  summaryChip: {
+    maxWidth: '100%',
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 20,
+  },
+
+  summaryChipText: {
+    fontSize: 10,
+    color: '#087E60',
+    fontWeight: '700',
+  },
+
+  itemCard: {
+    marginTop: 10,
+    borderRadius: 18,
+    padding: 14,
+    backgroundColor: '#F7FAF8',
+    borderWidth: 1,
+    borderColor: '#EDF2EF',
+  },
+  itemCard: {
+    width: '100%',
+    marginTop: 14,
+    padding: 16,
+    borderRadius: 22,
+    backgroundColor: '#FAFCFB',
+    borderWidth: 1,
+    borderColor: '#E4ECE8',
+    alignItems: 'stretch',
+    overflow: 'hidden',
+  },
+  itemTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+
+  itemNumber: {
+    width: 36,
+    height: 36,
+    borderRadius: 13,
+    backgroundColor: '#00A77B',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginEnd: 10,
+  },
+
+  itemNumberText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '900',
+  },
+
+  itemTitleWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+
+  itemLabel: {
+    color: '#00A77B',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+  },
+
+  itemTitle: {
+    color: '#1C1C1E',
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '900',
+    marginTop: 2,
+  },
+
+  itemPill: {
+    flexShrink: 0,
+    maxWidth: '34%',
+    backgroundColor: '#E5F8F2',
+    borderRadius: 18,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    marginStart: 8,
+  },
+
+  itemPillText: {
+    color: '#087E60',
+    fontSize: 9,
+    fontWeight: '800',
+  },
+
+  itemSectionLabel: {
+    color: '#4B4B4B',
+    fontSize: 11,
+    fontWeight: '900',
+    marginTop: 12,
+    marginBottom: 4,
+  },
+
+  itemBodyText: {
+    color: '#626262',
+    fontSize: 12,
+    lineHeight: 19,
+  },
+
+  itemBodySpacing: {
+    marginTop: 10,
+  },
+
+  exerciseList: {
+    marginTop: 10,
+  },
+
+  exerciseLine: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingVertical: 9,
+    borderTopWidth: 1,
+    borderTopColor: '#EAEEEC',
+  },
+
+  exerciseLineNumber: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#00A77B',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginEnd: 10,
+    marginTop: 1,
+  },
+
+  exerciseLineNumberText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '900',
+  },
+
+  exerciseLineText: {
+    flex: 1,
+    color: '#4B4B4B',
+    fontSize: 12,
+    lineHeight: 19,
+  },
+
+  reasonBox: {
+    marginTop: 12,
+    borderRadius: 16,
+    padding: 12,
+    backgroundColor: '#E5F8F2',
+  },
+
+  reasonTitle: {
+    fontSize: 11,
+    color: '#087E60',
+    fontWeight: '800',
+  },
+
+  reasonText: {
+    marginTop: 4,
+    fontSize: 11,
+    lineHeight: 17,
+    color: '#41675C',
   },
 });

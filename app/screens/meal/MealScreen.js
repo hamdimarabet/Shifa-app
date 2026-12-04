@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '../../lib/supabase';
+import { markMilestone } from '../../lib/loyalty';
 import { useLanguage } from '../../context/LanguageContext';
 
 /* Tells the vision model which language to write its text fields in. */
@@ -14,13 +15,59 @@ const LANGUAGE_NAME = {
   en: 'English',
 };
 
-export default function MealScreen() {
+/*
+ * Makes the vision model's answer safe to display: numbers are
+ * numbers, and when per-item values are present the meal totals are
+ * recomputed from them so the total always matches the plate.
+ */
+function normalizeAnalysis(raw) {
+  const num = value => {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  };
+
+  const items = Array.isArray(raw?.items)
+    ? raw.items.filter(item => item && item.name)
+    : [];
+
+  const sum = key => items.reduce((total, item) => total + num(item[key]), 0);
+  const total = key => (items.length > 0 ? sum(key) : num(raw?.[key]));
+
+  return {
+    ...raw,
+    is_food: raw?.is_food !== false,
+    items,
+    ingredients: items.length > 0
+      ? items.map(item =>
+          num(item.grams) > 0
+            ? `${item.name} (${Math.round(num(item.grams))} g)`
+            : item.name
+        )
+      : Array.isArray(raw?.ingredients) ? raw.ingredients : [],
+    calories: Math.round(total('calories') / 5) * 5,
+    protein: Math.round(total('protein')),
+    carbs: Math.round(total('carbs')),
+    fat: Math.round(total('fat')),
+    fiber: Math.round(total('fiber')),
+    health_score: Math.min(10, Math.max(0, Math.round(num(raw?.health_score)))),
+  };
+}
+
+export default function MealScreen({ navigation }) {
   const { t, isRTL, language } = useLanguage();
 
   const [image, setImage] = useState(null);
   const [analysis, setAnalysis] = useState(null);
   const [loading, setLoading] = useState(false);
   const [history, setHistory] = useState([]);
+
+  const goBack = () => {
+    if (navigation?.canGoBack()) {
+      navigation.goBack();
+    } else {
+      navigation?.navigate('Home');
+    }
+  };
 
   const pickImage = async (fromCamera) => {
     const permission = fromCamera
@@ -73,8 +120,20 @@ export default function MealScreen() {
         },
         body: JSON.stringify({
           model: 'gpt-4o',
-          max_tokens: 1000,
+          max_tokens: 1200,
+          temperature: 0.2,
+          response_format: { type: 'json_object' },
           messages: [
+            {
+              role: 'system',
+              content: `You are a nutritionist estimating the nutrition of a meal from a photo.
+Work it out from what is actually visible; never reuse example or typical numbers.
+1. Identify every food and drink in the image.
+2. Estimate the portion of each in grams (or ml), using the plate, cutlery, hands and packaging for scale.
+3. Estimate calories, protein, carbs, fat and fiber for each item from that portion.
+4. The meal totals must equal the sum of the items.
+Round calories to the nearest 5 and macros to whole grams.`,
+            },
             {
               role: 'user',
               content: [
@@ -82,48 +141,25 @@ export default function MealScreen() {
                   type: 'image_url',
                   image_url: {
                     url: `data:image/jpeg;base64,${base64}`,
-                    detail: 'low',
+                    detail: 'high',
                   },
                 },
                 {
                   type: 'text',
-                  text: `Look at this image carefully.
+                  text: `Reply with one JSON object with exactly these keys:
+- is_food: boolean, false if the image shows no food or drink.
+- meal_name: string, short name of the meal.
+- items: array of { name: string, grams: number, calories: number, protein: number, carbs: number, fat: number, fiber: number }, one per food you see.
+- calories, protein, carbs, fat, fiber: numbers, the totals for the whole meal.
+- health_score: integer 1-10 for how healthy this meal is.
+- health_note: string, one short sentence on its nutrition.
+- recommendation: string, one practical tip.
 
-If you see ANY food, meal, drink, fruit or vegetable, return ONLY this JSON:
-{
-  "is_food": true,
-  "meal_name": "name of what you see",
-  "calories": 400,
-  "protein": 20,
-  "carbs": 45,
-  "fat": 15,
-  "fiber": 5,
-  "ingredients": ["item1", "item2"],
-  "health_score": 7,
-  "health_note": "brief health note",
-  "recommendation": "one practical tip"
-}
-
-If it is clearly NOT food, return ONLY:
-{
-  "is_food": false,
-  "meal_name": "",
-  "calories": 0,
-  "protein": 0,
-  "carbs": 0,
-  "fat": 0,
-  "fiber": 0,
-  "ingredients": [],
-  "health_score": 0,
-  "health_note": "",
-  "recommendation": ""
-}
-
-Write meal_name, ingredients, health_note and recommendation in ${outputLanguage}.
-Return ONLY the JSON object. No explanation. No markdown.`
-                }
+If is_food is false, set every number to 0, items to [] and the strings to "".
+Write meal_name, item names, health_note and recommendation in ${outputLanguage}.`,
+                },
               ],
-            }
+            },
           ],
         }),
       });
@@ -151,6 +187,8 @@ Return ONLY the JSON object. No explanation. No markdown.`
         return;
       }
 
+      result = normalizeAnalysis(result);
+
       if (result.is_food === false) {
         Alert.alert(`🚫 ${t('meal.notFood')}`, t('meal.notFoodMessage'));
         setImage(null);
@@ -159,11 +197,11 @@ Return ONLY the JSON object. No explanation. No markdown.`
       }
 
       setAnalysis(result);
+      markMilestone('first_scan');
       setHistory(prev => [
         { ...result, image: imageAsset.uri, time: new Date() },
         ...prev.slice(0, 4),
       ]);
-      await addPoints();
 
     } catch (error) {
       console.log('MEAL ANALYSIS ERROR:', error);
@@ -171,26 +209,6 @@ Return ONLY the JSON object. No explanation. No markdown.`
     }
 
     setLoading(false);
-  };
-
-  const addPoints = async () => {
-    try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
-
-      const { data: loyalty } = await supabase
-        .from('loyalty')
-        .select('points')
-        .eq('id', user.id)
-        .single();
-
-      await supabase
-        .from('loyalty')
-        .update({ points: (loyalty?.points || 0) + 50 })
-        .eq('id', user.id);
-    } catch (error) {
-      console.log('ADD POINTS ERROR:', error);
-    }
   };
 
   const healthColor = (score) => {
@@ -206,7 +224,15 @@ Return ONLY the JSON object. No explanation. No markdown.`
 
       {/* Header */}
       <View style={styles.header}>
-        <Text style={[styles.headerTitle, rtlText]}>{t('meal.title')}</Text>
+        <TouchableOpacity onPress={goBack} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <View style={styles.backBtnInner}>
+            <Text style={styles.backArrow}>{language === 'ar' ? '›' : '‹'}</Text>
+            <Text style={styles.backText}>
+              {language === 'ar' ? 'رجوع' : language === 'fr' ? 'Retour' : 'Back'}
+            </Text>
+          </View>
+        </TouchableOpacity>
+        <Text style={[styles.headerTitle, rtlText, { marginTop: 10 }]}>{t('meal.title')}</Text>
         <Text style={[styles.headerSub, rtlText]}>{t('meal.headerSub')}</Text>
       </View>
 
@@ -223,11 +249,6 @@ Return ONLY the JSON object. No explanation. No markdown.`
           <Text style={styles.scanBtnEmoji}>🖼️</Text>
           <Text style={styles.scanBtnText}>{t('meal.fromGallery')}</Text>
         </TouchableOpacity>
-      </View>
-
-      {/* Points reminder */}
-      <View style={styles.pointsReminder}>
-        <Text style={styles.pointsReminderText}>{t('meal.earnScan')}</Text>
       </View>
 
       {/* Image preview */}
@@ -329,10 +350,6 @@ Return ONLY the JSON object. No explanation. No markdown.`
               </Text>
             </View>
           ) : null}
-
-          <View style={styles.pointsEarned}>
-            <Text style={styles.pointsEarnedText}>{t('meal.pointsEarnedScan')}</Text>
-          </View>
         </View>
       ) : null}
 
@@ -372,6 +389,19 @@ Return ONLY the JSON object. No explanation. No markdown.`
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#f8f8f8' },
   header: { padding: 24, paddingTop: 60, backgroundColor: '#fff' },
+  backBtnInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#E8F8F2',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    alignSelf: 'flex-start',
+    marginBottom: 10,
+  },
+  backArrow: { fontSize: 22, color: '#1D9E75', fontWeight: '700', lineHeight: 24 },
+  backText: { fontSize: 15, fontWeight: '700', color: '#1D9E75' },
   headerTitle: { fontSize: 24, fontWeight: '700', color: '#1a1a1a' },
   headerSub: { fontSize: 14, color: '#888', marginTop: 4 },
   scanButtons: { flexDirection: 'row', gap: 12, padding: 16 },

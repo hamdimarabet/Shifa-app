@@ -1,41 +1,56 @@
-import { useState, useEffect } from 'react';
+import { useState, useCallback } from 'react';
 import {
   View, Text, ScrollView,
   StyleSheet, ActivityIndicator
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../../lib/supabase';
+import { CHECKIN_POINTS, QUIZ_POINTS, APP_TIME_POINTS, getMilestones } from '../../lib/loyalty';
 import { useLanguage } from '../../context/LanguageContext';
 
 /* Level names stay as stored values; only labels around them are translated. */
 const LEVELS = [
-  { name: 'Bronze', min: 0, max: 999, color: '#CD7F32', emoji: '🥉' },
-  { name: 'Silver', min: 1000, max: 1999, color: '#C0C0C0', emoji: '🥈' },
-  { name: 'Gold', min: 2000, max: 4999, color: '#FFD700', emoji: '🥇' },
-  { name: 'Platinum', min: 5000, max: 99999, color: '#1D9E75', emoji: '💎' },
+  { name: 'Bronze', min: 0, max: 999, color: '#CD7F32', icon: 'medal' },
+  { name: 'Silver', min: 1000, max: 1999, color: '#C0C0C0', icon: 'medal' },
+  { name: 'Gold', min: 2000, max: 4999, color: '#FFD700', icon: 'trophy' },
+  { name: 'Platinum', min: 5000, max: 99999, color: '#1D9E75', icon: 'diamond' },
 ];
 
 export default function LoyaltyScreen() {
   const { t, isRTL, language } = useLanguage();
 
   const [loyalty, setLoyalty] = useState(null);
+  const [milestones, setMilestones] = useState({});
+  const [hasOrdered, setHasOrdered] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    fetchData();
-  }, []);
+  // Reload every time the tab is shown, so new points and badges appear.
+  useFocusEffect(
+    useCallback(() => {
+      fetchData();
+    }, [])
+  );
 
   const fetchData = async () => {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const { data: { session } } = await supabase.auth.getSession();
+      const user = session?.user;
       if (!user) return;
 
-      const { data: loyaltyData } = await supabase
-        .from('loyalty')
-        .select('*')
-        .eq('id', user.id)
-        .single();
+      const [{ data: loyaltyData }, { count: orderCount }, savedMilestones] =
+        await Promise.all([
+          supabase.from('loyalty').select('*').eq('id', user.id).maybeSingle(),
+          supabase
+            .from('orders')
+            .select('id', { count: 'exact', head: true })
+            .eq('user_id', user.id),
+          getMilestones(user.id),
+        ]);
 
       setLoyalty(loyaltyData);
+      setHasOrdered((orderCount || 0) > 0);
+      setMilestones(savedMilestones || {});
     } catch (error) {
       console.log('LOYALTY FETCH ERROR:', error);
     } finally {
@@ -60,18 +75,17 @@ export default function LoyaltyScreen() {
     : 100;
 
   const EARN_ACTIONS = [
-    { key: 'earnProfile', pts: 50, emoji: '👤' },
-    { key: 'earnChat', pts: 50, emoji: '🤖' },
-    { key: 'earnScan', pts: 50, emoji: '📸' },
-    { key: 'earnBuy', pts: 100, emoji: '🛒' },
-    { key: 'earnDaily', pts: 10, emoji: '📅' },
+    { key: 'earnBuy', pts: 100, icon: 'bag-handle-outline' },
+    { key: 'earnDaily', pts: CHECKIN_POINTS, icon: 'calendar-outline' },
+    { key: 'earnQuiz', pts: QUIZ_POINTS, icon: 'help-circle-outline' },
+    { key: 'earnOpen', pts: APP_TIME_POINTS, icon: 'time-outline' },
   ];
 
   const REWARDS = [
-    { points: 500, emoji: '🚚', labelKey: 'rewardDelivery' },
-    { points: 1000, emoji: '🎟️', labelKey: 'rewardDiscount' },
-    { points: 2000, emoji: '🎁', labelKey: 'rewardFree' },
-    { points: 5000, emoji: '👑', labelKey: 'rewardVip' },
+    { points: 500, icon: 'car-outline', labelKey: 'rewardDelivery' },
+    { points: 1000, icon: 'pricetag-outline', labelKey: 'rewardDiscount' },
+    { points: 2000, icon: 'gift-outline', labelKey: 'rewardFree' },
+    { points: 5000, icon: 'ribbon-outline', labelKey: 'rewardVip' },
   ];
 
   /* Reward labels live here so the file stays readable. */
@@ -99,19 +113,21 @@ export default function LoyaltyScreen() {
   };
 
   const BADGES = [
-    { id: 'first_login', emoji: '👋', ar: ['أول دخول', 'انضممت إلى شفاء'], fr: ['Première connexion', 'Rejoint Shifa'], en: ['First login', 'Joined Shifa'] },
-    { id: 'first_chat', emoji: '🤖', ar: ['مستكشف', 'أول محادثة مع شفاء'], fr: ['Explorateur IA', 'Premier chat avec Shifa'], en: ['AI explorer', 'First chat with Shifa'] },
-    { id: 'first_scan', emoji: '📸', ar: ['محلل الوجبات', 'حلّلت أول وجبة'], fr: ['Scanner de repas', 'Premier repas analysé'], en: ['Meal scanner', 'Scanned first meal'] },
-    { id: 'first_purchase', emoji: '🛒', ar: ['أول طلب', 'أول عملية شراء'], fr: ['Premier achat', 'Première commande'], en: ['Shifa shopper', 'First purchase'] },
-    { id: 'points_500', emoji: '⭐', ar: ['نجم صاعد', 'وصلت 500 نقطة'], fr: ['Étoile montante', '500 points atteints'], en: ['Rising star', 'Reached 500 points'] },
-    { id: 'points_1000', emoji: '🏆', ar: ['بطل الصحة', 'وصلت 1000 نقطة'], fr: ['Héros santé', '1000 points atteints'], en: ['Health hero', 'Reached 1000 points'] },
-    { id: 'points_2000', emoji: '🥇', ar: ['عضو ذهبي', 'وصلت 2000 نقطة'], fr: ['Membre or', '2000 points atteints'], en: ['Gold member', 'Reached 2000 points'] },
-    { id: 'points_5000', emoji: '💎', ar: ['نخبة بلاتينية', 'وصلت 5000 نقطة'], fr: ['Élite platine', '5000 points atteints'], en: ['Platinum elite', 'Reached 5000 points'] },
+    { id: 'first_login', icon: 'hand-left-outline', ar: ['أول دخول', 'انضممت إلى شفاء'], fr: ['Première connexion', 'Rejoint Shifa'], en: ['First login', 'Joined Shifa'] },
+    { id: 'first_chat', icon: 'chatbubbles-outline', ar: ['مستكشف', 'أول محادثة مع شفاء'], fr: ['Explorateur IA', 'Premier chat avec Shifa'], en: ['AI explorer', 'First chat with Shifa'] },
+    { id: 'first_scan', icon: 'camera-outline', ar: ['محلل الوجبات', 'حلّلت أول وجبة'], fr: ['Scanner de repas', 'Premier repas analysé'], en: ['Meal scanner', 'Scanned first meal'] },
+    { id: 'first_purchase', icon: 'bag-check-outline', ar: ['أول طلب', 'أول عملية شراء'], fr: ['Premier achat', 'Première commande'], en: ['Shifa shopper', 'First purchase'] },
+    { id: 'points_500', icon: 'star-outline', ar: ['نجم صاعد', 'وصلت 500 نقطة'], fr: ['Étoile montante', '500 points atteints'], en: ['Rising star', 'Reached 500 points'] },
+    { id: 'points_1000', icon: 'trophy-outline', ar: ['بطل الصحة', 'وصلت 1000 نقطة'], fr: ['Héros santé', '1000 points atteints'], en: ['Health hero', 'Reached 1000 points'] },
+    { id: 'points_2000', icon: 'medal-outline', ar: ['عضو ذهبي', 'وصلت 2000 نقطة'], fr: ['Membre or', '2000 points atteints'], en: ['Gold member', 'Reached 2000 points'] },
+    { id: 'points_5000', icon: 'diamond-outline', ar: ['نخبة بلاتينية', 'وصلت 5000 نقطة'], fr: ['Élite platine', '5000 points atteints'], en: ['Platinum elite', 'Reached 5000 points'] },
   ];
 
   const earnedBadges = [
     'first_login',
-    points >= 50 ? 'first_chat' : null,
+    milestones.first_chat ? 'first_chat' : null,
+    milestones.first_scan ? 'first_scan' : null,
+    hasOrdered ? 'first_purchase' : null,
     points >= 500 ? 'points_500' : null,
     points >= 1000 ? 'points_1000' : null,
     points >= 2000 ? 'points_2000' : null,
@@ -134,7 +150,9 @@ export default function LoyaltyScreen() {
 
       {/* Points card */}
       <View style={[styles.pointsCard, { backgroundColor: currentLevel.color }]}>
-        <Text style={styles.levelEmoji}>{currentLevel.emoji}</Text>
+        <View style={styles.levelIcon}>
+          <Ionicons name={currentLevel.icon} size={32} color="#FFFFFF" />
+        </View>
         <Text style={styles.levelName}>{currentLevel.name}</Text>
         <Text style={styles.pointsValue}>{points}</Text>
         <Text style={styles.pointsLabel}>{t('rewards.totalPoints')}</Text>
@@ -165,7 +183,9 @@ export default function LoyaltyScreen() {
         </Text>
         {EARN_ACTIONS.map((item, i) => (
           <View key={i} style={styles.earnRow}>
-            <Text style={styles.earnEmoji}>{item.emoji}</Text>
+            <View style={styles.earnIcon}>
+              <Ionicons name={item.icon} size={18} color="#1D9E75" />
+            </View>
             <Text style={[styles.earnAction, rtlText]}>
               {t(`rewards.${item.key}`)}
             </Text>
@@ -189,7 +209,13 @@ export default function LoyaltyScreen() {
               key={i}
               style={[styles.rewardCard, unlocked && styles.rewardCardUnlocked]}
             >
-              <Text style={styles.rewardEmoji}>{reward.emoji}</Text>
+              <View style={[styles.rewardIcon, unlocked && styles.rewardIconUnlocked]}>
+                <Ionicons
+                  name={reward.icon}
+                  size={22}
+                  color={unlocked ? '#FFFFFF' : '#1D9E75'}
+                />
+              </View>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.rewardLabel, rtlText]}>{label}</Text>
                 <Text style={[styles.rewardDesc, rtlText]}>{desc}</Text>
@@ -227,9 +253,13 @@ export default function LoyaltyScreen() {
                 key={badge.id}
                 style={[styles.badgeCard, !earned && styles.badgeCardLocked]}
               >
-                <Text style={[styles.badgeEmoji, !earned && { opacity: 0.3 }]}>
-                  {badge.emoji}
-                </Text>
+                <View style={[styles.badgeIcon, !earned && styles.badgeIconLocked]}>
+                  <Ionicons
+                    name={badge.icon}
+                    size={26}
+                    color={earned ? '#1D9E75' : '#B0B7C3'}
+                  />
+                </View>
                 <Text
                   style={[styles.badgeLabel, !earned && styles.badgeLabelLocked]}
                 >
@@ -254,7 +284,7 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 24, fontWeight: '700', color: '#1a1a1a' },
   headerSub: { fontSize: 14, color: '#888', marginTop: 4 },
   pointsCard: { margin: 16, borderRadius: 20, padding: 24, alignItems: 'center' },
-  levelEmoji: { fontSize: 40, marginBottom: 8 },
+  levelIcon: { width: 60, height: 60, borderRadius: 30, backgroundColor: 'rgba(255,255,255,0.22)', alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
   levelName: { fontSize: 14, color: 'rgba(255,255,255,0.85)', marginBottom: 8 },
   pointsValue: { fontSize: 56, fontWeight: '700', color: '#fff' },
   pointsLabel: { fontSize: 14, color: 'rgba(255,255,255,0.85)', marginBottom: 16 },
@@ -264,12 +294,13 @@ const styles = StyleSheet.create({
   section: { backgroundColor: '#fff', margin: 16, marginTop: 0, marginBottom: 12, borderRadius: 16, padding: 16 },
   sectionTitle: { fontSize: 16, fontWeight: '700', color: '#1a1a1a', marginBottom: 16 },
   earnRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderBottomWidth: 0.5, borderBottomColor: '#f0f0f0' },
-  earnEmoji: { fontSize: 20, width: 36 },
+  earnIcon: { width: 36, height: 36, borderRadius: 12, backgroundColor: '#E1F5EE', alignItems: 'center', justifyContent: 'center', marginEnd: 12 },
   earnAction: { flex: 1, fontSize: 14, color: '#444' },
   earnPts: { fontSize: 14, fontWeight: '700', color: '#1D9E75' },
   rewardCard: { flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: 12, borderWidth: 1, borderColor: '#eee', marginBottom: 10, gap: 12 },
   rewardCardUnlocked: { borderColor: '#1D9E75', backgroundColor: '#E1F5EE' },
-  rewardEmoji: { fontSize: 28 },
+  rewardIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: '#E1F5EE', alignItems: 'center', justifyContent: 'center' },
+  rewardIconUnlocked: { backgroundColor: '#1D9E75' },
   rewardLabel: { fontSize: 14, fontWeight: '600', color: '#1a1a1a', marginBottom: 2 },
   rewardDesc: { fontSize: 12, color: '#888' },
   rewardBadge: { backgroundColor: '#f0f0f0', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
@@ -279,7 +310,8 @@ const styles = StyleSheet.create({
   badgesGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   badgeCard: { width: '47%', backgroundColor: '#f8f8f8', borderRadius: 12, padding: 14, alignItems: 'center' },
   badgeCardLocked: { opacity: 0.6 },
-  badgeEmoji: { fontSize: 32, marginBottom: 8 },
+  badgeIcon: { width: 52, height: 52, borderRadius: 26, backgroundColor: '#E1F5EE', alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
+  badgeIconLocked: { backgroundColor: '#EEF0F3' },
   badgeLabel: { fontSize: 12, fontWeight: '700', color: '#1a1a1a', textAlign: 'center', marginBottom: 4 },
   badgeLabelLocked: { color: '#aaa' },
   badgeDesc: { fontSize: 11, color: '#888', textAlign: 'center' },

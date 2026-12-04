@@ -1,5 +1,5 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Text } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import HomeScreen from '../screens/home/HomeScreen';
 import StoreScreen from '../screens/store/StoreScreen';
@@ -8,7 +8,9 @@ import ProfileScreen from '../screens/profile/ProfileScreen';
 import { useLanguage } from '../context/LanguageContext';
 
 const Tab = createBottomTabNavigator();
-const icon = (emoji) => () => <Text style={{ fontSize: 22 }}>{emoji}</Text>;
+const icon = (name) => ({ color, focused, size }) => (
+  <Ionicons name={focused ? name : `${name}-outline`} size={size ?? 24} color={color} />
+);
 
 export default function TabNavigator() {
   const insets = useSafeAreaInsets();
@@ -37,22 +39,22 @@ export default function TabNavigator() {
       <Tab.Screen
         name="Home"
         component={HomeScreen}
-        options={{ tabBarIcon: icon('🏠'), tabBarLabel: t('nav.home') }}
+        options={{ tabBarIcon: icon('home'), tabBarLabel: t('nav.home') }}
       />
       <Tab.Screen
         name="Store"
         component={StoreScreen}
-        options={{ tabBarIcon: icon('🛒'), tabBarLabel: t('nav.store') }}
+        options={{ tabBarIcon: icon('bag-handle'), tabBarLabel: t('nav.store') }}
       />
       <Tab.Screen
         name="Rewards"
         component={LoyaltyScreen}
-        options={{ tabBarIcon: icon('⭐'), tabBarLabel: t('nav.rewards') }}
+        options={{ tabBarIcon: icon('star'), tabBarLabel: t('nav.rewards') }}
       />
       <Tab.Screen
         name="Profile"
         component={ProfileScreen}
-        options={{ tabBarIcon: icon('👤'), tabBarLabel: t('nav.profile') }}
+        options={{ tabBarIcon: icon('person'), tabBarLabel: t('nav.profile') }}
       />
     </Tab.Navigator>
   );

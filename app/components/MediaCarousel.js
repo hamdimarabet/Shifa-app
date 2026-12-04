@@ -21,7 +21,7 @@ const { width } = Dimensions.get('window');
 const CARD_WIDTH = width - 48;
 const AUTO_SCROLL_MS = 5000;
 
-export default function MediaCarousel() {
+export default function MediaCarousel({ excludeIds = [] }) {
   const { t, isRTL, language } = useLanguage();
 
   const [items, setItems] = useState([]);
@@ -59,7 +59,9 @@ export default function MediaCarousel() {
         .eq('active', true)
         .order('sort_order', { ascending: true });
 
-      if (!error && data) setItems(data);
+      if (!error && data) {
+        setItems(data.filter(item => !excludeIds.includes(item.id)));
+      }
     } catch (error) {
       console.log('MEDIA FETCH ERROR:', error);
     } finally {
@@ -137,11 +139,7 @@ export default function MediaCarousel() {
                   resizeMode="cover"
                 />
               ) : (
-                <View style={[styles.image, styles.imagePlaceholder]}>
-                  <Text style={styles.placeholderEmoji}>
-                    {isVideo ? '🎬' : '🌿'}
-                  </Text>
-                </View>
+                <View style={[styles.image, styles.imagePlaceholder]} />
               )}
 
               {isVideo ? (
@@ -206,7 +204,6 @@ const styles = StyleSheet.create({
   },
   image: { width: '100%', height: 170, backgroundColor: '#E1F5EE' },
   imagePlaceholder: { alignItems: 'center', justifyContent: 'center' },
-  placeholderEmoji: { fontSize: 44 },
   playOverlay: {
     position: 'absolute',
     top: 0, left: 0, right: 0, height: 170,

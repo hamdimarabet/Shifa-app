@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { supabase } from '../../lib/supabase';
 import { useLanguage } from '../../context/LanguageContext';
+import { Ionicons } from '@expo/vector-icons';
 import { LANGUAGES } from '../../lib/i18n';
 
 const GREEN = '#00A77B';
@@ -19,14 +20,14 @@ const GREEN_LIGHT = '#E1F5EE';
 
 /* Backend values — never translated, only their labels are. */
 const GOAL_IDS = ['weight_loss', 'muscle_gain', 'general_wellness'];
-const GOAL_EMOJI = { weight_loss: '🔥', muscle_gain: '💪', general_wellness: '🌿' };
+const GOAL_ICON = { weight_loss: 'flame-outline', muscle_gain: 'barbell-outline', general_wellness: 'leaf-outline' };
 
 const CONDITION_IDS = ['pregnancy', 'breastfeeding', 'hypertension', 'diabetes'];
-const CONDITION_EMOJI = {
-  pregnancy: '🤰',
-  breastfeeding: '🤱',
-  hypertension: '❤️',
-  diabetes: '🩸',
+const CONDITION_ICON = {
+  pregnancy: 'woman-outline',
+  breastfeeding: 'heart-circle-outline',
+  hypertension: 'pulse-outline',
+  diabetes: 'water-outline',
 };
 
 function normalizeGoals(goals) {
@@ -37,6 +38,18 @@ function normalizeGoals(goals) {
 
 function clampPercent(value) {
   return Math.max(0, Math.min(Number(value) || 0, 100));
+}
+
+/* Card heading: tinted icon followed by the title. */
+function CardTitle({ icon, text, isRTL }) {
+  return (
+    <View style={[styles.cardTitleRow, isRTL && { flexDirection: 'row-reverse' }]}>
+      <View style={styles.cardTitleIcon}>
+        <Ionicons name={icon} size={16} color={GREEN} />
+      </View>
+      <Text style={[styles.cardTitle, { marginBottom: 0, flexShrink: 1 }]}>{text}</Text>
+    </View>
+  );
 }
 
 export default function ProfileScreen({ navigation }) {
@@ -139,7 +152,7 @@ export default function ProfileScreen({ navigation }) {
 
       setEditing(false);
       await fetchProfile();
-      Alert.alert(`✅ ${t('common.saved')}`);
+      Alert.alert(t('common.saved'));
     } catch (error) {
       console.log('PROFILE SAVE ERROR:', error);
       Alert.alert(t('common.error'), t('common.tryAgain'));
@@ -230,7 +243,7 @@ export default function ProfileScreen({ navigation }) {
   const initial = (profile?.name || 'U').charAt(0).toUpperCase();
   const mainGoalId = normalizeGoals(profile?.goals)[0];
   const goalLabel = mainGoalId
-    ? `${GOAL_EMOJI[mainGoalId] || ''} ${t(`goals.${mainGoalId}`)}`
+    ? t(`goals.${mainGoalId}`)
     : '—';
 
   const rtlText = { textAlign: isRTL ? 'right' : 'left' };
@@ -249,13 +262,16 @@ export default function ProfileScreen({ navigation }) {
           <Text style={styles.email}>{email}</Text>
 
           <TouchableOpacity style={styles.editButton} onPress={openEditor}>
-            <Text style={styles.editButtonText}>✏️ {t('profile.editProfile')}</Text>
+            <View style={styles.inlineRow}>
+              <Ionicons name="create-outline" size={16} color={GREEN} />
+              <Text style={styles.editButtonText}>{t('profile.editProfile')}</Text>
+            </View>
           </TouchableOpacity>
         </View>
 
         {/* WEIGHT GOAL */}
         <View style={styles.card}>
-          <Text style={[styles.cardTitle, rtlText]}>🎯 {t('profile.weightGoal')}</Text>
+          <CardTitle icon="flag-outline" text={t('profile.weightGoal')} isRTL={isRTL} />
 
           {hasGoal ? (
             <>
@@ -314,24 +330,24 @@ export default function ProfileScreen({ navigation }) {
 
         {/* BODY STATS */}
         <View style={styles.card}>
-          <Text style={[styles.cardTitle, rtlText]}>📊 {t('profile.bodyStats')}</Text>
+          <CardTitle icon="stats-chart-outline" text={t('profile.bodyStats')} isRTL={isRTL} />
           <View style={styles.statsRow}>
             <View style={styles.statBox}>
-              <Text style={styles.statEmoji}>⚖️</Text>
+              <View style={styles.statIcon}><Ionicons name="scale-outline" size={18} color={GREEN} /></View>
               <Text style={styles.statValue}>
                 {profile?.weight ? `${profile.weight} ${kg}` : '—'}
               </Text>
               <Text style={styles.statLabel}>{t('profile.weight')}</Text>
             </View>
             <View style={styles.statBox}>
-              <Text style={styles.statEmoji}>📏</Text>
+              <View style={styles.statIcon}><Ionicons name="resize-outline" size={18} color={GREEN} /></View>
               <Text style={styles.statValue}>
                 {profile?.height ? `${profile.height} ${t('common.cm')}` : '—'}
               </Text>
               <Text style={styles.statLabel}>{t('profile.height')}</Text>
             </View>
             <View style={styles.statBox}>
-              <Text style={styles.statEmoji}>🧮</Text>
+              <View style={styles.statIcon}><Ionicons name="calculator-outline" size={18} color={GREEN} /></View>
               <Text style={styles.statValue}>{bmi ?? '—'}</Text>
               <Text style={styles.statLabel}>{bmiLabel}</Text>
             </View>
@@ -340,9 +356,7 @@ export default function ProfileScreen({ navigation }) {
 
         {/* PERSONAL DETAILS */}
         <View style={styles.card}>
-          <Text style={[styles.cardTitle, rtlText]}>
-            👤 {t('profile.personalDetails')}
-          </Text>
+          <CardTitle icon="person-outline" text={t('profile.personalDetails')} isRTL={isRTL} />
 
           <View style={styles.detailRow}>
             <Text style={styles.detailLabel}>{t('profile.age')}</Text>
@@ -372,9 +386,7 @@ export default function ProfileScreen({ navigation }) {
 
         {/* MEDICAL CONDITIONS */}
         <View style={styles.card}>
-          <Text style={[styles.cardTitle, rtlText]}>
-            🩺 {t('profile.medicalConditions')}
-          </Text>
+          <CardTitle icon="medkit-outline" text={t('profile.medicalConditions')} isRTL={isRTL} />
           {(profile?.medical_conditions || []).length === 0 ? (
             <Text style={[styles.mutedText, rtlText]}>
               {t('profile.noneDeclared')}
@@ -382,10 +394,11 @@ export default function ProfileScreen({ navigation }) {
           ) : (
             <View style={styles.tagRow}>
               {(profile.medical_conditions || []).map(id => (
-                <View key={id} style={styles.tag}>
-                  <Text style={styles.tagText}>
-                    {CONDITION_EMOJI[id] || ''} {t(`conditions.${id}`)}
-                  </Text>
+                <View key={id} style={[styles.tag, styles.inlineRow]}>
+                  {CONDITION_ICON[id] ? (
+                    <Ionicons name={CONDITION_ICON[id]} size={14} color={GREEN} />
+                  ) : null}
+                  <Text style={styles.tagText}>{t(`conditions.${id}`)}</Text>
                 </View>
               ))}
             </View>
@@ -394,7 +407,7 @@ export default function ProfileScreen({ navigation }) {
 
         {/* LOYALTY */}
         <View style={styles.card}>
-          <Text style={[styles.cardTitle, rtlText]}>⭐ {t('profile.loyalty')}</Text>
+          <CardTitle icon="star-outline" text={t('profile.loyalty')} isRTL={isRTL} />
           <View style={styles.loyaltyRow}>
             <View>
               <Text style={styles.loyaltyPoints}>
@@ -535,14 +548,17 @@ export default function ProfileScreen({ navigation }) {
                     style={[styles.listOption, active && styles.listOptionActive]}
                     onPress={() => setForm(p => ({ ...p, goals: [id] }))}
                   >
-                    <Text
-                      style={[
-                        styles.listOptionText,
-                        active && styles.listOptionTextActive,
-                      ]}
-                    >
-                      {GOAL_EMOJI[id]} {t(`goals.${id}`)}
-                    </Text>
+                    <View style={styles.inlineRow}>
+                      <Ionicons name={GOAL_ICON[id]} size={18} color={active ? GREEN : '#8A94A6'} />
+                      <Text
+                        style={[
+                          styles.listOptionText,
+                          active && styles.listOptionTextActive,
+                        ]}
+                      >
+                        {t(`goals.${id}`)}
+                      </Text>
+                    </View>
                   </TouchableOpacity>
                 );
               })}
@@ -558,14 +574,17 @@ export default function ProfileScreen({ navigation }) {
                     style={[styles.listOption, active && styles.listOptionActive]}
                     onPress={() => toggleCondition(id)}
                   >
-                    <Text
-                      style={[
-                        styles.listOptionText,
-                        active && styles.listOptionTextActive,
-                      ]}
-                    >
-                      {CONDITION_EMOJI[id]} {t(`conditions.${id}`)}
-                    </Text>
+                    <View style={styles.inlineRow}>
+                      <Ionicons name={CONDITION_ICON[id]} size={18} color={active ? GREEN : '#8A94A6'} />
+                      <Text
+                        style={[
+                          styles.listOptionText,
+                          active && styles.listOptionTextActive,
+                        ]}
+                      >
+                        {t(`conditions.${id}`)}
+                      </Text>
+                    </View>
                     <Text style={styles.checkmark}>{active ? '✓' : ''}</Text>
                   </TouchableOpacity>
                 );
@@ -651,7 +670,10 @@ const styles = StyleSheet.create({
 
   statsRow: { flexDirection: 'row', gap: 8 },
   statBox: { flex: 1, backgroundColor: '#F6F7F9', borderRadius: 14, padding: 12, alignItems: 'center' },
-  statEmoji: { fontSize: 20, marginBottom: 5 },
+  statIcon: { width: 34, height: 34, borderRadius: 11, backgroundColor: GREEN_LIGHT, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
+  inlineRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  cardTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 14 },
+  cardTitleIcon: { width: 30, height: 30, borderRadius: 10, backgroundColor: GREEN_LIGHT, alignItems: 'center', justifyContent: 'center' },
   statValue: { fontSize: 14, fontWeight: '700', color: '#101828' },
   statLabel: { fontSize: 10, color: '#8A94A6', marginTop: 2, textAlign: 'center' },
 

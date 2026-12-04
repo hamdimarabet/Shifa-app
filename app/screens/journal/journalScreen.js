@@ -5,6 +5,7 @@ import {
   Modal, Alert
 } from 'react-native';
 import { supabase } from '../../lib/supabase';
+import { addLoyaltyPoints, CHECKIN_POINTS } from '../../lib/loyalty';
 import { useLanguage } from '../../context/LanguageContext';
 
 const API_URL = (process.env.EXPO_PUBLIC_API_URL || '').replace(/\/+$/, '');
@@ -117,6 +118,7 @@ export default function JournalScreen() {
       }
 
       /* Send to the AI check-in for analysis. Failure here is not fatal. */
+      let firstCheckinToday = false;
       try {
         const response = await fetch(`${API_URL}/checkin`, {
           method: 'POST',
@@ -144,6 +146,7 @@ export default function JournalScreen() {
         const raw = await response.text();
         if (response.ok) {
           const data = JSON.parse(raw);
+          firstCheckinToday = data.first_checkin_today === true;
           const hint = data.current_checkin?.product_hint || data.product_hint;
           if (hint) {
             Alert.alert(`💊 ${t('journal.shifaRecommends')}`, hint);
@@ -153,18 +156,12 @@ export default function JournalScreen() {
         console.log('CHECKIN API ERROR:', error);
       }
 
-      /* Loyalty points only on the first log of the day. */
-      if (!todayEntry) {
-        const { data: loyalty } = await supabase
-          .from('loyalty')
-          .select('points')
-          .eq('id', user.id)
-          .single();
-
-        await supabase
-          .from('loyalty')
-          .update({ points: (loyalty?.points || 0) + 10 })
-          .eq('id', user.id);
+      /*
+       * The journal goes through the same /checkin as the home check-in:
+       * the day's first check-in from either screen gives the points.
+       */
+      if (firstCheckinToday) {
+        await addLoyaltyPoints(user.id, CHECKIN_POINTS);
       }
 
       setModalVisible(false);

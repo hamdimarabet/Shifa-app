@@ -10,7 +10,9 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../../lib/supabase';
+import { markMilestone } from '../../lib/loyalty';
 import { useLanguage } from '../../context/LanguageContext';
 
 const API_URL = (process.env.EXPO_PUBLIC_API_URL || '').replace(/\/+$/, '');
@@ -18,6 +20,42 @@ const API_URL = (process.env.EXPO_PUBLIC_API_URL || '').replace(/\/+$/, '');
 /* Detects Arabic characters so each bubble can align itself. */
 function containsArabic(text) {
   return /[\u0600-\u06FF]/.test(text || '');
+}
+
+/*
+ * Turns the chatbot's order_request into a cart for the order form,
+ * using the products table so prices match the store.
+ */
+async function buildCartFromOrder(orderRequest) {
+  const wanted = (orderRequest?.items || []).filter(item => item?.product);
+  if (wanted.length === 0) return null;
+
+  const { data: products, error } = await supabase
+    .from('products')
+    .select('*')
+    .in('name', wanted.map(item => item.product));
+
+  if (error || !products?.length) return null;
+
+  const cart = wanted
+    .map(item => {
+      const product = products.find(p => p.name === item.product);
+      if (!product) return null;
+      return {
+        ...product,
+        qty: Math.max(1, Math.round(Number(item.quantity) || 1)),
+      };
+    })
+    .filter(Boolean);
+
+  if (cart.length === 0) return null;
+
+  const total = cart.reduce(
+    (sum, item) => sum + Number(item.price) * item.qty,
+    0
+  );
+
+  return { cart, total, currency: cart[0].currency || 'TND' };
 }
 
 export default function ChatScreen({ navigation }) {
@@ -69,26 +107,6 @@ export default function ChatScreen({ navigation }) {
     }
   };
 
-  const addPoints = async (pts) => {
-    try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
-
-      const { data: loyalty } = await supabase
-        .from('loyalty')
-        .select('points')
-        .eq('id', user.id)
-        .single();
-
-      await supabase.from('loyalty').upsert({
-        id: user.id,
-        points: (loyalty?.points || 0) + pts,
-      });
-    } catch (error) {
-      console.log('ADD POINTS ERROR:', error);
-    }
-  };
-
   const sendMessage = async () => {
     if (!input.trim() || loading) return;
 
@@ -98,7 +116,7 @@ export default function ChatScreen({ navigation }) {
     setMessages(newMessages);
     setInput('');
     setLoading(true);
-    await addPoints(50);
+    markMilestone('first_chat');
 
     try {
       const { data: { user } } = await supabase.auth.getUser();
@@ -139,9 +157,19 @@ export default function ChatScreen({ navigation }) {
 
       const data = JSON.parse(raw);
 
+      let order = null;
+      if (data.order_request) {
+        try {
+          order = await buildCartFromOrder(data.order_request);
+        } catch (orderError) {
+          console.log('CHAT ORDER ERROR:', orderError);
+        }
+      }
+
       setMessages(prev => [...prev, {
         role: 'assistant',
         content: data.response || data.answer || data.message || '—',
+        order,
       }]);
     } catch (error) {
       console.log('CHAT ERROR:', error);
@@ -203,6 +231,43 @@ export default function ChatScreen({ navigation }) {
               >
                 {msg.content}
               </Text>
+
+              {msg.order ? (
+                <View style={styles.orderCard}>
+                  {msg.order.cart.map(item => (
+                    <View key={item.id} style={styles.orderLine}>
+                      <Text style={styles.orderLineName} numberOfLines={1}>
+                        {item.name} × {item.qty}
+                      </Text>
+                      <Text style={styles.orderLinePrice}>
+                        {Number(item.price) * item.qty} {item.currency || 'TND'}
+                      </Text>
+                    </View>
+                  ))}
+
+                  <View style={styles.orderTotalRow}>
+                    <Text style={styles.orderTotalLabel}>{t('store.total')}</Text>
+                    <Text style={styles.orderTotalValue}>
+                      {msg.order.total} {msg.order.currency}
+                    </Text>
+                  </View>
+
+                  <TouchableOpacity
+                    style={styles.orderButton}
+                    onPress={() =>
+                      navigation.navigate('OrderForm', {
+                        cart: msg.order.cart,
+                        total: msg.order.total,
+                      })
+                    }
+                  >
+                    <Ionicons name="cart-outline" size={18} color="#fff" />
+                    <Text style={styles.orderButtonText}>
+                      {t('chat.completeOrder')}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              ) : null}
             </View>
           );
         })}
@@ -265,4 +330,13 @@ const styles = StyleSheet.create({
   sendBtn: { backgroundColor: '#1D9E75', borderRadius: 20, paddingHorizontal: 18, paddingVertical: 10 },
   sendBtnDisabled: { backgroundColor: '#ccc' },
   sendBtnText: { color: '#fff', fontWeight: '600', fontSize: 14 },
+  orderCard: { marginTop: 10, backgroundColor: '#E1F5EE', borderRadius: 12, padding: 12, gap: 6 },
+  orderLine: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+  orderLineName: { flex: 1, fontSize: 14, color: '#1a1a1a', fontWeight: '600' },
+  orderLinePrice: { fontSize: 14, color: '#1D9E75', fontWeight: '700' },
+  orderTotalRow: { flexDirection: 'row', justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: '#BFE8D8', paddingTop: 6, marginTop: 2 },
+  orderTotalLabel: { fontSize: 14, color: '#1a1a1a', fontWeight: '700' },
+  orderTotalValue: { fontSize: 15, color: '#1D9E75', fontWeight: '800' },
+  orderButton: { marginTop: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#1D9E75', borderRadius: 12, paddingVertical: 12 },
+  orderButtonText: { color: '#fff', fontSize: 15, fontWeight: '700' },
 });

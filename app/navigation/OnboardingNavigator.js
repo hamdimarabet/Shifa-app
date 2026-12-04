@@ -1,4 +1,4 @@
-import { createStackNavigator } from '@react-navigation/stack';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import LoginScreen from '../screens/auth/LoginScreen';
 import SignupScreen from '../screens/auth/SignupScreen';
 import NameScreen from '../screens/onboarding/NameScreen';
@@ -14,10 +14,11 @@ import OrderFormScreen from '../screens/store/OrderFormScreen';
 import BlogScreen from '../screens/blog/BlogScreen';
 import CommunityScreen from '../screens/community/CommunityScreen';
 import StepsScreen from '../screens/steps/stepsScreen';
+import WorkoutScreen from '../screens/workout/WorkoutScreen';
 import JournalScreen from '../screens/journal/journalScreen';
 import MealScreen from '../screens/meal/MealScreen';
 
-const Stack = createStackNavigator();
+const Stack = createNativeStackNavigator();
 
 export default function OnboardingNavigator() {
   return (
@@ -40,6 +41,7 @@ export default function OnboardingNavigator() {
       <Stack.Screen name="Blog" component={BlogScreen} />
       <Stack.Screen name="Community" component={CommunityScreen} />
       <Stack.Screen name="Steps" component={StepsScreen} />
+      <Stack.Screen name="Workout" component={WorkoutScreen} />
       <Stack.Screen name="Journal" component={JournalScreen} />
       <Stack.Screen name="Meal" component={MealScreen} />
     </Stack.Navigator>
