@@ -27,6 +27,7 @@ import { Ionicons } from '@expo/vector-icons';
 import DailyQuiz from '../../components/DailyQuiz';
 import { stripEmoji } from '../../lib/text';
 import { addLoyaltyPoints, CHECKIN_POINTS } from '../../lib/loyalty';
+import { syncBadges, announceNewBadges } from '../../lib/badges';
 
 
 const API_URL = (
@@ -671,7 +672,9 @@ export default function HomeScreen({
         if (!dashboardResponse.ok) {
           throw new Error(`Dashboard API failed (${dashboardResponse.status}): ${rawDashboard}`);
         }
-        setDashboard(JSON.parse(rawDashboard));
+        const dashboardData = JSON.parse(rawDashboard);
+        setDashboard(dashboardData);
+        checkBadges(dashboardData);
       } catch (dashboardError) {
         console.log('DASHBOARD ERROR:', dashboardError);
         setDashboard(null);
@@ -687,6 +690,15 @@ export default function HomeScreen({
    * those in the background instead of fetchData(), which shows the
    * loading screen again and re-runs the slow /recommend AI call.
    */
+  // Check-in badges need the check-in dates from the dashboard graph.
+  const checkBadges = async (dashboardData) => {
+    const checkinDates = (dashboardData?.graphs?.checkins || [])
+      .filter((row) => row?.date && (row.checkin_count ?? 1) > 0)
+      .map((row) => row.date);
+    const { newBadges } = await syncBadges({ checkinDates });
+    announceNewBadges(newBadges, language);
+  };
+
   const refreshAfterCheckin = async (userId) => {
     try {
       const [{ data: loyaltyData }, dashboardResponse] = await Promise.all([
@@ -695,7 +707,9 @@ export default function HomeScreen({
       ]);
       if (loyaltyData) setLoyalty(loyaltyData);
       if (dashboardResponse.ok) {
-        setDashboard(await dashboardResponse.json());
+        const dashboardData = await dashboardResponse.json();
+        setDashboard(dashboardData);
+        checkBadges(dashboardData);
       }
     } catch (refreshError) {
       console.log('CHECK-IN REFRESH ERROR:', refreshError);

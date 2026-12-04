@@ -107,33 +107,3 @@ export function startAppTimeTracking() {
   };
 }
 
-/*
- * Badge milestones that leave no row in the database (first chat,
- * first meal scan) are remembered on the phone, per user.
- */
-const milestonesKey = (userId) => `badgeMilestones:${userId}`;
-
-export async function markMilestone(name) {
-  try {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    const userId = session?.user?.id;
-    if (!userId) return;
-
-    const key = milestonesKey(userId);
-    const saved = JSON.parse((await AsyncStorage.getItem(key)) || '{}');
-    if (saved[name]) return;
-    await AsyncStorage.setItem(key, JSON.stringify({ ...saved, [name]: Date.now() }));
-  } catch (error) {
-    console.log('MILESTONE ERROR:', error);
-  }
-}
-
-export async function getMilestones(userId) {
-  try {
-    return JSON.parse((await AsyncStorage.getItem(milestonesKey(userId))) || '{}');
-  } catch (error) {
-    return {};
-  }
-}

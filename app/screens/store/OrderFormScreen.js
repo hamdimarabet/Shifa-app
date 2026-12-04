@@ -5,11 +5,13 @@ import {
   KeyboardAvoidingView, Platform
 } from 'react-native';
 import { supabase } from '../../lib/supabase';
+import { addLoyaltyPoints } from '../../lib/loyalty';
+import { syncBadges, BADGES, badgeText } from '../../lib/badges';
 import { useLanguage } from '../../context/LanguageContext';
 
 export default function OrderFormScreen({ route, navigation }) {
   const { cart, total } = route.params;
-  const { t, isRTL } = useLanguage();
+  const { t, isRTL, language } = useLanguage();
 
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState({
@@ -57,16 +59,15 @@ export default function OrderFormScreen({ route, navigation }) {
       return;
     }
 
-    const { data: loyalty } = await supabase
-      .from('loyalty')
-      .select('points')
-      .eq('id', user.id)
-      .single();
+    await addLoyaltyPoints(user.id, pointsToAdd);
 
-    await supabase
-      .from('loyalty')
-      .update({ points: (loyalty?.points || 0) + pointsToAdd })
-      .eq('id', user.id);
+    // First order / loyal customer badges, shown in the confirmation.
+    const { newBadges } = await syncBadges();
+    const badgeLines = newBadges
+      .filter((id) => id !== 'welcome')
+      .map((id) => BADGES.find((b) => b.id === id))
+      .filter(Boolean)
+      .map((badge) => '- ' + badgeText(badge, language)[0]);
 
     setLoading(false);
 
@@ -78,7 +79,7 @@ export default function OrderFormScreen({ route, navigation }) {
         city: form.city,
       })}\n\n${t('order.cod')}\n\n${t('order.orderPointsLine', {
         points: pointsToAdd,
-      })}`,
+      })}${badgeLines.length ? '\n\n' + badgeLines.join('\n') : ''}`,
       [{ text: t('order.great'), onPress: () => navigation.navigate('MainApp') }]
     );
   };

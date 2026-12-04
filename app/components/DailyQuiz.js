@@ -6,6 +6,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
 import { addLoyaltyPoints, QUIZ_POINTS } from '../lib/loyalty';
+import { syncBadges, announceNewBadges } from '../lib/badges';
 import { useLanguage } from '../context/LanguageContext';
 
 /*
@@ -227,6 +228,11 @@ export default function DailyQuiz() {
 
       setPlayedToday(true);
       setStreak(prev => prev + 1);
+
+      // Quiz streak badge, announced after the result is shown.
+      syncBadges().then(({ newBadges }) =>
+        setTimeout(() => announceNewBadges(newBadges, language), 1200)
+      );
     } catch (error) {
       console.log('QUIZ ANSWER ERROR:', error);
     } finally {

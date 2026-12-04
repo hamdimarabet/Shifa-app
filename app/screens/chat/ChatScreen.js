@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../../lib/supabase';
-import { markMilestone } from '../../lib/loyalty';
+import { earnBadge } from '../../lib/badges';
 import { useLanguage } from '../../context/LanguageContext';
 
 const API_URL = (process.env.EXPO_PUBLIC_API_URL || '').replace(/\/+$/, '');
@@ -116,7 +116,7 @@ export default function ChatScreen({ navigation }) {
     setMessages(newMessages);
     setInput('');
     setLoading(true);
-    markMilestone('first_chat');
+    earnBadge('first_chat', language);
 
     try {
       const { data: { user } } = await supabase.auth.getUser();

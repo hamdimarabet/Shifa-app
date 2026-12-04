@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '../../lib/supabase';
-import { markMilestone } from '../../lib/loyalty';
+import { earnBadge } from '../../lib/badges';
 import { useLanguage } from '../../context/LanguageContext';
 
 /* Tells the vision model which language to write its text fields in. */
@@ -197,7 +197,7 @@ Write meal_name, item names, health_note and recommendation in ${outputLanguage}
       }
 
       setAnalysis(result);
-      markMilestone('first_scan');
+      earnBadge('first_scan', language);
       setHistory(prev => [
         { ...result, image: imageAsset.uri, time: new Date() },
         ...prev.slice(0, 4),

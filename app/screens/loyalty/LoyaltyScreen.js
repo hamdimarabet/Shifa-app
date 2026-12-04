@@ -6,7 +6,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../../lib/supabase';
-import { CHECKIN_POINTS, QUIZ_POINTS, APP_TIME_POINTS, getMilestones } from '../../lib/loyalty';
+import { CHECKIN_POINTS, QUIZ_POINTS, APP_TIME_POINTS } from '../../lib/loyalty';
+import { BADGES, badgeText, syncBadges } from '../../lib/badges';
 import { useLanguage } from '../../context/LanguageContext';
 
 /* Level names stay as stored values; only labels around them are translated. */
@@ -21,8 +22,7 @@ export default function LoyaltyScreen() {
   const { t, isRTL, language } = useLanguage();
 
   const [loyalty, setLoyalty] = useState(null);
-  const [milestones, setMilestones] = useState({});
-  const [hasOrdered, setHasOrdered] = useState(false);
+  const [earnedBadges, setEarnedBadges] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Reload every time the tab is shown, so new points and badges appear.
@@ -38,19 +38,16 @@ export default function LoyaltyScreen() {
       const user = session?.user;
       if (!user) return;
 
-      const [{ data: loyaltyData }, { count: orderCount }, savedMilestones] =
-        await Promise.all([
-          supabase.from('loyalty').select('*').eq('id', user.id).maybeSingle(),
-          supabase
-            .from('orders')
-            .select('id', { count: 'exact', head: true })
-            .eq('user_id', user.id),
-          getMilestones(user.id),
-        ]);
+      // Badges first: syncBadges may save new ones to the loyalty row.
+      const { badges } = await syncBadges();
+      const { data: loyaltyData } = await supabase
+        .from('loyalty')
+        .select('*')
+        .eq('id', user.id)
+        .maybeSingle();
 
       setLoyalty(loyaltyData);
-      setHasOrdered((orderCount || 0) > 0);
-      setMilestones(savedMilestones || {});
+      setEarnedBadges(badges);
     } catch (error) {
       console.log('LOYALTY FETCH ERROR:', error);
     } finally {
@@ -82,10 +79,10 @@ export default function LoyaltyScreen() {
   ];
 
   const REWARDS = [
-    { points: 500, icon: 'car-outline', labelKey: 'rewardDelivery' },
-    { points: 1000, icon: 'pricetag-outline', labelKey: 'rewardDiscount' },
-    { points: 2000, icon: 'gift-outline', labelKey: 'rewardFree' },
-    { points: 5000, icon: 'ribbon-outline', labelKey: 'rewardVip' },
+    { points: 200, icon: 'car-outline', labelKey: 'rewardDelivery' },
+    { points: 500, icon: 'pricetag-outline', labelKey: 'rewardDiscount' },
+    { points: 1000, icon: 'gift-outline', labelKey: 'rewardFree' },
+    { points: 2000, icon: 'ribbon-outline', labelKey: 'rewardVip' },
   ];
 
   /* Reward labels live here so the file stays readable. */
@@ -111,28 +108,6 @@ export default function LoyaltyScreen() {
       en: ['VIP package', 'Full wellness package worth 200 TND'],
     },
   };
-
-  const BADGES = [
-    { id: 'first_login', icon: 'hand-left-outline', ar: ['أول دخول', 'انضممت إلى شفاء'], fr: ['Première connexion', 'Rejoint Shifa'], en: ['First login', 'Joined Shifa'] },
-    { id: 'first_chat', icon: 'chatbubbles-outline', ar: ['مستكشف', 'أول محادثة مع شفاء'], fr: ['Explorateur IA', 'Premier chat avec Shifa'], en: ['AI explorer', 'First chat with Shifa'] },
-    { id: 'first_scan', icon: 'camera-outline', ar: ['محلل الوجبات', 'حلّلت أول وجبة'], fr: ['Scanner de repas', 'Premier repas analysé'], en: ['Meal scanner', 'Scanned first meal'] },
-    { id: 'first_purchase', icon: 'bag-check-outline', ar: ['أول طلب', 'أول عملية شراء'], fr: ['Premier achat', 'Première commande'], en: ['Shifa shopper', 'First purchase'] },
-    { id: 'points_500', icon: 'star-outline', ar: ['نجم صاعد', 'وصلت 500 نقطة'], fr: ['Étoile montante', '500 points atteints'], en: ['Rising star', 'Reached 500 points'] },
-    { id: 'points_1000', icon: 'trophy-outline', ar: ['بطل الصحة', 'وصلت 1000 نقطة'], fr: ['Héros santé', '1000 points atteints'], en: ['Health hero', 'Reached 1000 points'] },
-    { id: 'points_2000', icon: 'medal-outline', ar: ['عضو ذهبي', 'وصلت 2000 نقطة'], fr: ['Membre or', '2000 points atteints'], en: ['Gold member', 'Reached 2000 points'] },
-    { id: 'points_5000', icon: 'diamond-outline', ar: ['نخبة بلاتينية', 'وصلت 5000 نقطة'], fr: ['Élite platine', '5000 points atteints'], en: ['Platinum elite', 'Reached 5000 points'] },
-  ];
-
-  const earnedBadges = [
-    'first_login',
-    milestones.first_chat ? 'first_chat' : null,
-    milestones.first_scan ? 'first_scan' : null,
-    hasOrdered ? 'first_purchase' : null,
-    points >= 500 ? 'points_500' : null,
-    points >= 1000 ? 'points_1000' : null,
-    points >= 2000 ? 'points_2000' : null,
-    points >= 5000 ? 'points_5000' : null,
-  ].filter(Boolean);
 
   /* Picks the right language column, falling back to English. */
   const pickLang = (obj) => obj[language] || obj.en;
@@ -247,7 +222,7 @@ export default function LoyaltyScreen() {
         <View style={styles.badgesGrid}>
           {BADGES.map(badge => {
             const earned = earnedBadges.includes(badge.id);
-            const [label, desc] = pickLang(badge);
+            const [label, desc] = badgeText(badge, language);
             return (
               <View
                 key={badge.id}
