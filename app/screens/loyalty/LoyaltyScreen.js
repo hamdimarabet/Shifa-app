@@ -6,17 +6,11 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../../lib/supabase';
-import { CHECKIN_POINTS, QUIZ_POINTS, APP_TIME_POINTS } from '../../lib/loyalty';
+import { CHECKIN_POINTS, QUIZ_POINTS, APP_TIME_POINTS, LEVELS } from '../../lib/loyalty';
 import { BADGES, badgeText, syncBadges } from '../../lib/badges';
 import { useLanguage } from '../../context/LanguageContext';
 
 /* Level names stay as stored values; only labels around them are translated. */
-const LEVELS = [
-  { name: 'Bronze', min: 0, max: 999, color: '#CD7F32', icon: 'medal' },
-  { name: 'Silver', min: 1000, max: 1999, color: '#C0C0C0', icon: 'medal' },
-  { name: 'Gold', min: 2000, max: 4999, color: '#FFD700', icon: 'trophy' },
-  { name: 'Platinum', min: 5000, max: 99999, color: '#1D9E75', icon: 'diamond' },
-];
 
 export default function LoyaltyScreen() {
   const { t, isRTL, language } = useLanguage();

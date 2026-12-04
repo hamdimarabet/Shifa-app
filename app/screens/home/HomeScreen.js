@@ -26,7 +26,12 @@ import { useLanguage } from '../../context/LanguageContext';
 import { Ionicons } from '@expo/vector-icons';
 import DailyQuiz from '../../components/DailyQuiz';
 import { stripEmoji } from '../../lib/text';
-import { addLoyaltyPoints, CHECKIN_POINTS } from '../../lib/loyalty';
+import {
+  addLoyaltyPoints,
+  CHECKIN_POINTS,
+  ORDER_POINTS_PER_ITEM,
+  getLevelProgress,
+} from '../../lib/loyalty';
 import { syncBadges, announceNewBadges } from '../../lib/badges';
 
 
@@ -643,7 +648,6 @@ export default function HomeScreen({
             currency: dbProduct?.currency || 'TND',
             reason: stripEmoji(product.reason || ''),
             benefits: (product.benefits || []).map(stripEmoji).filter(Boolean),
-            loyalty: product.loyalty_recommendation || null,
           };
         });
 
@@ -1005,29 +1009,12 @@ export default function HomeScreen({
     ) &&
     Number(weightGoal.target_weight) > 0;
   const remaining = Number(weightGoal?.remaining_kg ?? 0);
-  const loyaltyProgress =
-    dashboard?.loyalty;
-
   /*
-   * The Supabase loyalty table is the single source of truth:
-   * quiz, check-in, chat, meal scan and orders all write to it.
-   * The dashboard endpoint keeps a separate counter, so it is only
-   * used as a fallback when the profile row has not loaded yet.
+   * Points and levels come only from the app's loyalty row; the backend
+   * has no loyalty logic.
    */
-  const points =
-    loyalty?.points ??
-    loyaltyProgress?.points ??
-    0;
-  const loyaltyMessage =
-    loyaltyProgress?.message ||
-    loyalty?.message ||
-    (
-      loyaltyProgress?.next_level
-        ? t('home.pointsAway', { points: loyaltyProgress.points_to_next_level, level: loyaltyProgress.next_level })
-        : loyaltyProgress
-          ? t('rewards.maxLevel')
-          : ''
-    );
+  const points = loyalty?.points ?? 0;
+  const loyaltyProgress = loyalty ? getLevelProgress(points) : null;
   const weeklyMetrics =
     dashboard?.weekly_metrics;
 
@@ -2562,12 +2549,7 @@ export default function HomeScreen({
                 </>
               ) : null}
 
-              {Number(
-                selectedProduct
-                  ?.loyalty
-                  ?.reward_points ||
-                  0
-              ) > 0 ? (
+              {selectedProduct ? (
                 <View
                   style={
                     styles.modalRewardBox
@@ -2580,7 +2562,7 @@ export default function HomeScreen({
                     }
                   >
                     {t('home.loyaltyPointsPlus', {
-                      points: selectedProduct.loyalty.reward_points,
+                      points: ORDER_POINTS_PER_ITEM,
                     })}
                   </Text>
 
@@ -2590,10 +2572,15 @@ export default function HomeScreen({
                         .modalRewardText
                     }
                   >
-                    {t('home.pointsAway', {
-                      points: selectedProduct.loyalty.points_to_next_level,
-                      level: selectedProduct.loyalty.next_level,
-                    })}
+                    {(() => {
+                      const after = getLevelProgress(points + ORDER_POINTS_PER_ITEM);
+                      return after.next_level
+                        ? t('home.pointsAway', {
+                            points: after.points_to_next_level,
+                            level: after.next_level,
+                          })
+                        : t('rewards.maxLevel');
+                    })()}
                   </Text>
                 </View>
               ) : null}

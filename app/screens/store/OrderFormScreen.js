@@ -5,7 +5,7 @@ import {
   KeyboardAvoidingView, Platform
 } from 'react-native';
 import { supabase } from '../../lib/supabase';
-import { addLoyaltyPoints } from '../../lib/loyalty';
+import { addLoyaltyPoints, ORDER_POINTS_PER_ITEM } from '../../lib/loyalty';
 import { syncBadges, BADGES, badgeText } from '../../lib/badges';
 import { useLanguage } from '../../context/LanguageContext';
 
@@ -26,7 +26,7 @@ export default function OrderFormScreen({ route, navigation }) {
 
   const currencyOf = (item) => item?.currency || 'TND';
   const totalLabel = `${total.toFixed(2)} TND`;
-  const pointsToAdd = cart.reduce((sum, i) => sum + i.qty * 100, 0);
+  const pointsToAdd = cart.reduce((sum, i) => sum + i.qty * ORDER_POINTS_PER_ITEM, 0);
 
   const handleOrder = async () => {
     if (!form.name || !form.phone || !form.address || !form.city) {

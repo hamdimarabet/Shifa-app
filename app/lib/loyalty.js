@@ -10,10 +10,37 @@ import { supabase } from './supabase';
  *   - the daily quiz: 2 points (one question a day)
  *   - using the app: 5 points once a day, after 15 minutes in the app
  */
+export const ORDER_POINTS_PER_ITEM = 100;
 export const CHECKIN_POINTS = 2;
 export const QUIZ_POINTS = 2;
 export const APP_TIME_POINTS = 5;
 export const APP_TIME_MINUTES = 15;
+
+/* Levels (also shown on the Rewards page). */
+export const LEVELS = [
+  { name: 'Bronze', min: 0, max: 999, color: '#CD7F32', icon: 'medal' },
+  { name: 'Silver', min: 1000, max: 1999, color: '#C0C0C0', icon: 'medal' },
+  { name: 'Gold', min: 2000, max: 4999, color: '#FFD700', icon: 'trophy' },
+  { name: 'Platinum', min: 5000, max: 99999, color: '#1D9E75', icon: 'diamond' },
+];
+
+/* Current level, next level and progress for a points total. */
+export function getLevelProgress(points) {
+  const total = Number(points) || 0;
+  const current =
+    [...LEVELS].reverse().find((level) => total >= level.min) || LEVELS[0];
+  const next = LEVELS[LEVELS.indexOf(current) + 1] || null;
+
+  return {
+    points: total,
+    current_level: current.name,
+    next_level: next ? next.name : null,
+    points_to_next_level: next ? Math.max(next.min - total, 0) : 0,
+    progress_percent: next
+      ? Math.min(100, Math.round(((total - current.min) / (next.min - current.min)) * 100))
+      : 100,
+  };
+}
 
 const APP_TIME_MS = APP_TIME_MINUTES * 60 * 1000;
 const TICK_MS = 30 * 1000;
