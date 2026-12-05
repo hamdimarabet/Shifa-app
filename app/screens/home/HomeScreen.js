@@ -620,7 +620,7 @@ export default function HomeScreen({
          */
         const { data: dbProducts } = await supabase
           .from('products')
-          .select('id, name, image_url, price, old_price, currency');
+          .select('id, name, image_url, price, old_price, currency, benefits_ar, benefits_fr, benefits_en');
 
         const findDbProduct = (productName) => {
           if (!dbProducts || !productName) return null;
@@ -648,6 +648,13 @@ export default function HomeScreen({
             currency: dbProduct?.currency || 'TND',
             reason: stripEmoji(product.reason || ''),
             benefits: (product.benefits || []).map(stripEmoji).filter(Boolean),
+            // Translated benefits from the products table, picked by the app
+            // language when shown (the AI list is the fallback).
+            benefitsByLang: {
+              ar: dbProduct?.benefits_ar,
+              fr: dbProduct?.benefits_fr,
+              en: dbProduct?.benefits_en,
+            },
           };
         });
 
@@ -718,6 +725,15 @@ export default function HomeScreen({
     } catch (refreshError) {
       console.log('CHECK-IN REFRESH ERROR:', refreshError);
     }
+  };
+
+  /* Product benefits in the app language, else the AI's list. */
+  const productBenefits = (product) => {
+    const translated = product?.benefitsByLang?.[language];
+    const list = Array.isArray(translated) && translated.length
+      ? translated
+      : product?.benefits || [];
+    return list.map(stripEmoji).filter(Boolean);
   };
 
   const submitCheckIn = async () => {
@@ -2515,8 +2531,7 @@ export default function HomeScreen({
                   t('home.selectedFromProfile')}
               </Text>
 
-              {selectedProduct
-                ?.benefits?.length >
+              {productBenefits(selectedProduct).length >
               0 ? (
                 <>
                   <Text
@@ -2528,7 +2543,7 @@ export default function HomeScreen({
                     {t('home.keyBenefits')}
                   </Text>
 
-                  {selectedProduct.benefits
+                  {productBenefits(selectedProduct)
                     .slice(0, 3)
                     .map(
                       (
