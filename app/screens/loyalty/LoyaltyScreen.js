@@ -198,8 +198,9 @@ export default function LoyaltyScreen() {
                     unlocked && styles.rewardBadgeTextUnlocked,
                   ]}
                 >
+                  {/* Always show the points needed; a tick once reached. */}
                   {unlocked
-                    ? t('rewards.unlocked')
+                    ? `✓ ${reward.points} ${t('common.points')}`
                     : `${reward.points} ${t('common.points')}`}
                 </Text>
               </View>
