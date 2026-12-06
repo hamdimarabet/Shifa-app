@@ -125,7 +125,8 @@ function compactNumber(value) {
     return '—';
   }
 
-  return Math.round(Number(value)).toLocaleString();
+  // No thousands separator: with some phone locales "1.200" reads as 1.2.
+  return String(Math.round(Number(value)));
 }
 
 
@@ -945,6 +946,11 @@ export default function HomeScreen({
    * the previous language.
    */
   const hour = new Date().getHours();
+  const textDirection = {
+    textAlign: isRTL ? 'right' : 'left',
+    writingDirection: isRTL ? 'rtl' : 'ltr',
+  };
+
   const greeting =
     hour < 12
       ? t('home.goodMorning')
@@ -1000,6 +1006,13 @@ export default function HomeScreen({
       : weightTrend === 'possible gain'
         ? 'trending-up-outline'
         : 'remove-outline';
+
+  // The hero shows "today's focus" only when it says something new.
+  const goalText = formatLabel(mainGoal, t);
+  const focusText = stripEmoji(formatLabel(priorityFocus, t));
+  const showFocus =
+    Boolean(priorityFocus) &&
+    focusText.trim().toLowerCase() !== String(goalText).trim().toLowerCase();
 
   const allMeals = meals || [];
 
@@ -1205,13 +1218,13 @@ export default function HomeScreen({
         {/* HEADER */}
 
         <Reveal index={0}>
-          <View style={styles.header}>
+          <View style={[styles.header, isRTL && styles.rowReverse]}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.greeting}>
+              <Text style={[styles.greeting, textDirection]}>
                 {greeting}
               </Text>
 
-              <Text style={styles.userName} numberOfLines={1}>
+              <Text style={[styles.userName, textDirection]} numberOfLines={1}>
                 {profile?.name || t('home.welcome')}
               </Text>
             </View>
@@ -1254,12 +1267,6 @@ export default function HomeScreen({
                 </Text>
               </View>
 
-              <View style={styles.livePill}>
-                <PulseDot />
-                <Text style={styles.livePillText}>
-                  {t('home.live')}
-                </Text>
-              </View>
             </View>
 
             {recLoading && !aiTip ? (
@@ -1289,18 +1296,36 @@ export default function HomeScreen({
 
               <View style={styles.heroDivider} />
 
-              <View style={styles.heroFocusItem}>
-                <View style={styles.heroFocusLabelRow}>
-                  <Ionicons name="locate-outline" size={12} color="rgba(255,255,255,0.8)" />
-                  <Text style={styles.heroFocusLabel}>
-                    {t('home.focusToday')}
+              {showFocus ? (
+                <View style={styles.heroFocusItem}>
+                  <View style={styles.heroFocusLabelRow}>
+                    <Ionicons name="locate-outline" size={12} color="rgba(255,255,255,0.8)" />
+                    <Text style={styles.heroFocusLabel}>
+                      {t('home.focusToday')}
+                    </Text>
+                  </View>
+
+                  <Text style={styles.heroFocusValue}>
+                    {focusText}
                   </Text>
                 </View>
+              ) : (
+                <PressScale
+                  style={styles.heroFocusItem}
+                  onPress={() => navigation.navigate('Rewards')}
+                >
+                  <View style={styles.heroFocusLabelRow}>
+                    <Ionicons name="star-outline" size={12} color="rgba(255,255,255,0.8)" />
+                    <Text style={styles.heroFocusLabel}>
+                      {t('rewards.yourPoints')}
+                    </Text>
+                  </View>
 
-                <Text style={styles.heroFocusValue}>
-                  {stripEmoji(formatLabel(priorityFocus, t))}
-                </Text>
-              </View>
+                  <Text style={styles.heroFocusValue}>
+                    {compactNumber(points)}
+                  </Text>
+                </PressScale>
+              )}
             </View>
           </View>
         </Reveal>
@@ -1547,121 +1572,6 @@ export default function HomeScreen({
         </Reveal>
 
 
-        <Reveal index={5}>
-        {/* ALL AI MEAL RECOMMENDATIONS */}
-  
-          {allMeals.length > 0 ? (
-            <View style={styles.sectionCard}>
-              {/* Header */}
-              <View style={styles.sectionCardHeader}>
-                <IconBubble name="restaurant-outline" />
-  
-                <View style={styles.sectionHeaderTextWrap}>
-                  <Text style={styles.sectionCardTitle} numberOfLines={2}>
-                    {t('home.mealRecommendations')}
-                  </Text>
-  
-                  <Text style={styles.sectionCardSubtitle} numberOfLines={2}>
-                    {t('home.mealIdeasDesc')}
-                  </Text>
-                </View>
-  
-                <View style={styles.sectionBadgeWrap}>
-                  <AiBadge text={t('home.nutritionBadge')} />
-                </View>
-              </View>
-  
-              {/* Summary */}
-              <View style={styles.sectionSummary}>
-                <View style={styles.sectionSummaryBody}>
-                  <Text style={styles.sectionSummaryTitle} numberOfLines={2}>
-                    {t('home.shifaPrepared', { count: allMeals.length })}
-                  </Text>
-  
-                  <Text style={styles.sectionSummaryText}>
-                    {t('home.mealChoose')}
-                  </Text>
-                </View>
-              </View>
-  
-              {/* Numbered meal cards */}
-              {(mealsExpanded ? allMeals : allMeals.slice(0, 2)).map(
-                (meal, index) => (
-                  <View
-                    key={`${meal.title || meal.name}-${index}`}
-                    style={styles.itemCard}
-                  >
-                    <View style={styles.itemTop}>
-                      <View style={styles.itemNumber}>
-                        <Text style={styles.itemNumberText}>{index + 1}</Text>
-                      </View>
-  
-                      <View style={styles.itemTitleWrap}>
-                        <Text style={styles.itemLabel} numberOfLines={1}>
-                          {t('home.mealIdea')} {index + 1}
-                        </Text>
-  
-                        <Text style={styles.itemTitle} numberOfLines={2}>
-                          {stripEmoji(meal.title || meal.name) || t('home.mealIdea')}
-                        </Text>
-                      </View>
-  
-                      <View style={styles.itemPill}>
-                        <Text style={styles.itemPillText} numberOfLines={1}>
-                          {t('home.mealBadge')}
-                        </Text>
-                      </View>
-                    </View>
-  
-                    {meal.recommendation ? (
-                      <>
-                        <Text style={styles.itemSectionLabel}>
-                          {t('home.recommendation')}
-                        </Text>
-  
-                        <Text style={styles.itemBodyText}>
-                          {stripEmoji(meal.recommendation)}
-                        </Text>
-                      </>
-                    ) : null}
-  
-                    {meal.reason ? (
-                      <View style={styles.reasonBox}>
-                        <Text style={styles.reasonTitle}>
-                          {t('home.whyFits')}
-                        </Text>
-  
-                        <Text style={styles.reasonText}>{stripEmoji(meal.reason)}</Text>
-                      </View>
-                    ) : null}
-                  </View>
-                )
-              )}
-  
-              {/* Show more / less */}
-              {allMeals.length > 2 ? (
-                <TouchableOpacity
-                  style={styles.planExpandButton}
-                  onPress={() => setMealsExpanded(current => !current)}
-                >
-                  <Text style={styles.planExpandText}>
-                    {mealsExpanded
-                      ? t('home.showFewerMeals')
-                      : t('home.viewAllMeals', { count: allMeals.length })}
-                  </Text>
-                </TouchableOpacity>
-              ) : null}
-            </View>
-          ) : (
-            <View style={styles.emptyCard}>
-              <Text style={styles.emptyTitle}>{t('home.noMeals')}</Text>
-  
-              <Text style={styles.emptyText}>{t('home.noMealsDesc')}</Text>
-            </View>
-          )}
-        </Reveal>
-
-
         <Reveal index={6}>
         {/* PICKED FOR YOU */}
   
@@ -1808,6 +1718,111 @@ export default function HomeScreen({
                 </Reveal>
               ))}
             </ScrollView>
+          )}
+        </Reveal>
+
+
+        <Reveal index={5}>
+        {/* ALL AI MEAL RECOMMENDATIONS */}
+  
+          {allMeals.length > 0 ? (
+            <View style={styles.sectionCard}>
+              {/* Header */}
+              <View style={styles.sectionCardHeader}>
+                <IconBubble name="restaurant-outline" />
+  
+                <View style={styles.sectionHeaderTextWrap}>
+                  <Text style={styles.sectionCardTitle} numberOfLines={2}>
+                    {t('home.mealRecommendations')}
+                  </Text>
+  
+                  <Text style={styles.sectionCardSubtitle} numberOfLines={2}>
+                    {t('home.mealIdeasDesc')}
+                  </Text>
+                </View>
+  
+                <View style={styles.sectionBadgeWrap}>
+                  <AiBadge text={t('home.nutritionBadge')} />
+                </View>
+              </View>
+  
+              {/* Summary */}
+              <View style={styles.sectionSummary}>
+                <View style={styles.sectionSummaryBody}>
+                  <Text style={styles.sectionSummaryTitle} numberOfLines={2}>
+                    {t('home.shifaPrepared', { count: allMeals.length })}
+                  </Text>
+  
+                  <Text style={styles.sectionSummaryText}>
+                    {t('home.mealChoose')}
+                  </Text>
+                </View>
+              </View>
+  
+              {/* Numbered meal cards */}
+              {(mealsExpanded ? allMeals : allMeals.slice(0, 2)).map(
+                (meal, index) => (
+                  <View
+                    key={`${meal.title || meal.name}-${index}`}
+                    style={styles.itemCard}
+                  >
+                    <View style={styles.itemTop}>
+                      <View style={styles.itemNumber}>
+                        <Text style={styles.itemNumberText}>{index + 1}</Text>
+                      </View>
+  
+                      <View style={styles.itemTitleWrap}>
+                        <Text style={styles.itemTitle} numberOfLines={2}>
+                          {stripEmoji(meal.title || meal.name) || t('home.mealIdea')}
+                        </Text>
+                      </View>
+                    </View>
+  
+                    {meal.recommendation ? (
+                      <>
+                        <Text style={styles.itemSectionLabel}>
+                          {t('home.recommendation')}
+                        </Text>
+  
+                        <Text style={styles.itemBodyText}>
+                          {stripEmoji(meal.recommendation)}
+                        </Text>
+                      </>
+                    ) : null}
+  
+                    {meal.reason ? (
+                      <View style={styles.reasonBox}>
+                        <Text style={styles.reasonTitle}>
+                          {t('home.whyFits')}
+                        </Text>
+  
+                        <Text style={styles.reasonText}>{stripEmoji(meal.reason)}</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                )
+              )}
+  
+              {/* Show more / less */}
+              {allMeals.length > 2 ? (
+                <TouchableOpacity
+                  style={styles.planExpandButton}
+                  onPress={() => setMealsExpanded(current => !current)}
+                >
+                  <Text style={styles.planExpandText}>
+                    {mealsExpanded
+                      ? t('home.showFewerMeals')
+                      : t('home.viewAllMeals', { count: allMeals.length })}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          ) : (
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyTitle}>{t('home.noMeals')}</Text>
+  
+              <Text style={styles.emptyText}>{t('home.noMealsDesc')}</Text>
+            </View>
           )}
         </Reveal>
 
@@ -1996,7 +2011,7 @@ export default function HomeScreen({
               icon={weightTrendIcon}
               value={
                 weeklyChange !== null
-                  ? `${weeklyChange} kg`
+                  ? `${weeklyChange} ${t('home.kgUnit')}`
                   : '—'
               }
               label={t('home.weeklyTrend')}
@@ -2231,11 +2246,10 @@ export default function HomeScreen({
         <PressScale
           style={styles.floatingChat}
           onPress={() => navigation.navigate('Chat')}
+          accessibilityRole="button"
+          accessibilityLabel={t('home.askShifa')}
         >
-          <Ionicons name="chatbubble-ellipses" size={18} color="#FFFFFF" />
-          <Text style={styles.floatingChatText}>
-            {t('home.askShifa')}
-          </Text>
+          <Ionicons name="chatbubble-ellipses" size={24} color="#FFFFFF" />
         </PressScale>
       </View>
 
@@ -4645,13 +4659,12 @@ const styles = StyleSheet.create({
   },
 
   floatingChat: {
-    flexDirection: 'row',
+    width: 54,
+    height: 54,
     alignItems: 'center',
-    gap: 8,
+    justifyContent: 'center',
     backgroundColor: '#00A77B',
-    borderRadius: 28,
-    paddingVertical: 13,
-    paddingHorizontal: 18,
+    borderRadius: 27,
     shadowColor: '#00A77B',
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.3,
@@ -5406,7 +5419,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 12,
     borderRadius: 17,
-    backgroundColor: '#E5F8F2',
+    backgroundColor: '#F4F6F5',
   },
 
   sectionSummaryIcon: {
@@ -5597,12 +5610,12 @@ const styles = StyleSheet.create({
     marginTop: 12,
     borderRadius: 16,
     padding: 12,
-    backgroundColor: '#E5F8F2',
+    backgroundColor: '#F4F6F5',
   },
 
   reasonTitle: {
     fontSize: 11,
-    color: '#087E60',
+    color: '#344054',
     fontWeight: '800',
   },
 
@@ -5610,6 +5623,10 @@ const styles = StyleSheet.create({
     marginTop: 4,
     fontSize: 11,
     lineHeight: 17,
-    color: '#41675C',
+    color: '#475467',
+  },
+
+  rowReverse: {
+    flexDirection: 'row-reverse',
   },
 });
