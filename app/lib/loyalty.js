@@ -65,11 +65,43 @@ export async function addLoyaltyPoints(userId, points) {
 
     await supabase.from('loyalty').upsert({
       id: userId,
-      points: (row?.points || 0) + points,
+      points: Math.max(0, (row?.points || 0) + points),
     });
   } catch (error) {
     console.log('ADD LOYALTY POINTS ERROR:', error);
   }
+}
+
+/*
+ * Rewards a customer can spend points on at checkout. Same costs as the
+ * Rewards page. The order form deducts the cost when the order is placed.
+ */
+export const REDEEM_REWARDS = [
+  { key: 'rewardDelivery', points: 200 },
+  { key: 'rewardDiscount', points: 500 },
+  { key: 'rewardFree', points: 1000 },
+  { key: 'rewardVip', points: 2000 },
+];
+
+export const VIP_DISCOUNT_MAX = 200;
+
+/*
+ * How much a reward takes off the cart total (TND).
+ * - free delivery: no delivery fee is charged in the app, so 0 off here;
+ *   the shop sees the reward in the order notes.
+ * - 10%: 10% of the total.
+ * - free product: one unit of the cheapest item in the cart.
+ * - VIP: up to VIP_DISCOUNT_MAX off.
+ */
+export function rewardDiscount(key, cart, total) {
+  let off = 0;
+  if (key === 'rewardDiscount') off = total * 0.1;
+  else if (key === 'rewardFree') {
+    const prices = cart.map((i) => Number(i.price) || 0).filter((p) => p > 0);
+    off = prices.length ? Math.min(...prices) : 0;
+  } else if (key === 'rewardVip') off = VIP_DISCOUNT_MAX;
+  off = Math.min(off, total);
+  return Math.round(off * 100) / 100;
 }
 
 /*

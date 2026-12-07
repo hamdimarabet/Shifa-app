@@ -1,13 +1,30 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   View, Text, ScrollView, TextInput, Image,
   TouchableOpacity, StyleSheet, Alert, ActivityIndicator,
   KeyboardAvoidingView, Platform
 } from 'react-native';
 import { supabase } from '../../lib/supabase';
-import { addLoyaltyPoints, ORDER_POINTS_PER_ITEM } from '../../lib/loyalty';
+import { addLoyaltyPoints, ORDER_POINTS_PER_ITEM, REDEEM_REWARDS, rewardDiscount } from '../../lib/loyalty';
 import { syncBadges, BADGES, badgeText } from '../../lib/badges';
 import { useLanguage } from '../../context/LanguageContext';
+
+const REWARD_TITLES = {
+  rewardDelivery: { ar: 'توصيل مجاني', fr: 'Livraison offerte', en: 'Free delivery' },
+  rewardDiscount: { ar: 'خصم 10%', fr: '10% de remise', en: '10% discount' },
+  rewardFree: { ar: 'منتج مجاني (الأرخص في السلة)', fr: 'Produit offert (le moins cher)', en: 'Free product (cheapest item)' },
+  rewardVip: { ar: 'باقة VIP (حتى 200 د.ت)', fr: 'Pack VIP (jusqu\'à 200 TND)', en: 'VIP pack (up to 200 TND)' },
+};
+
+const REDEEM_TEXT = {
+  title: { ar: 'استعمل مكافأة', fr: 'Utiliser une récompense', en: 'Use a reward' },
+  balance: { ar: 'نقاطك', fr: 'Vos points', en: 'Your points' },
+  none: { ar: 'لا توجد مكافأة متاحة بعد', fr: 'Aucune récompense disponible', en: 'No reward available yet' },
+  discount: { ar: 'الخصم', fr: 'Remise', en: 'Discount' },
+  spent: { ar: 'نقطة مستعملة', fr: 'points utilisés', en: 'points used' },
+  notEnough: { ar: 'نقاطك لا تكفي لهذه المكافأة', fr: 'Pas assez de points pour cette récompense', en: 'Not enough points for this reward' },
+  pts: { ar: 'نقطة', fr: 'pts', en: 'pts' },
+};
 
 export default function OrderFormScreen({ route, navigation }) {
   const { cart, total } = route.params;
@@ -25,8 +42,28 @@ export default function OrderFormScreen({ route, navigation }) {
   const update = (key, value) => setForm(prev => ({ ...prev, [key]: value }));
 
   const currencyOf = (item) => item?.currency || 'TND';
-  const totalLabel = `${total.toFixed(2)} TND`;
   const pointsToAdd = cart.reduce((sum, i) => sum + i.qty * ORDER_POINTS_PER_ITEM, 0);
+
+  const tx = (key) => REDEEM_TEXT[key][language] || REDEEM_TEXT[key].en;
+  const rewardTitle = (key) => REWARD_TITLES[key][language] || REWARD_TITLES[key].en;
+
+  const [points, setPoints] = useState(0);
+  const [rewardKey, setRewardKey] = useState(null);
+  const reward = REDEEM_REWARDS.find((r) => r.key === rewardKey) || null;
+  const discount = reward ? rewardDiscount(reward.key, cart, total) : 0;
+  const finalTotal = Math.max(0, total - discount);
+  const totalLabel = `${finalTotal.toFixed(2)} TND`;
+
+  useEffect(() => {
+    (async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+      const { data } = await supabase.from('loyalty').select('points').eq('id', user.id).maybeSingle();
+      setPoints(data?.points || 0);
+    })();
+  }, []);
+
+  const toggleReward = (key) => setRewardKey((cur) => (cur === key ? null : key));
 
   const handleOrder = async () => {
     if (!form.name || !form.phone || !form.address || !form.city) {
@@ -38,6 +75,23 @@ export default function OrderFormScreen({ route, navigation }) {
 
     const { data: { user } } = await supabase.auth.getUser();
 
+    // Check the balance again right before spending it.
+    if (reward) {
+      const { data: row } = await supabase.from('loyalty').select('points').eq('id', user.id).maybeSingle();
+      if ((row?.points || 0) < reward.points) {
+        setPoints(row?.points || 0);
+        setRewardKey(null);
+        Alert.alert(t('common.error'), tx('notEnough'));
+        setLoading(false);
+        return;
+      }
+    }
+
+    const rewardNote = reward
+      ? `[Reward: ${REWARD_TITLES[reward.key].en}, -${reward.points} pts, -${discount.toFixed(2)} TND]`
+      : '';
+    const notes = [form.notes, rewardNote].filter(Boolean).join('\n');
+
     const { error } = await supabase
       .from('orders')
       .insert({
@@ -46,9 +100,9 @@ export default function OrderFormScreen({ route, navigation }) {
         phone: form.phone,
         address: form.address,
         city: form.city,
-        notes: form.notes,
+        notes,
         items: cart,
-        total: total,
+        total: finalTotal,
         status: 'pending',
         payment_method: 'COD',
       });
@@ -59,7 +113,8 @@ export default function OrderFormScreen({ route, navigation }) {
       return;
     }
 
-    await addLoyaltyPoints(user.id, pointsToAdd);
+    // Purchase points minus the reward's cost, in one update.
+    await addLoyaltyPoints(user.id, pointsToAdd - (reward ? reward.points : 0));
 
     // First order / loyal customer badges, shown in the confirmation.
     const { newBadges } = await syncBadges();
@@ -79,7 +134,7 @@ export default function OrderFormScreen({ route, navigation }) {
         city: form.city,
       })}\n\n${t('order.cod')}\n\n${t('order.orderPointsLine', {
         points: pointsToAdd,
-      })}${badgeLines.length ? '\n\n' + badgeLines.join('\n') : ''}`,
+      })}${reward ? '\n' + rewardTitle(reward.key) + ': -' + reward.points + ' ' + tx('pts') : ''}${badgeLines.length ? '\n\n' + badgeLines.join('\n') : ''}`,
       [{ text: t('order.great'), onPress: () => navigation.navigate('MainApp') }]
     );
   };
@@ -133,10 +188,40 @@ export default function OrderFormScreen({ route, navigation }) {
             </View>
           ))}
 
+          {reward && discount > 0 && (
+            <View style={styles.discountRow}>
+              <Text style={styles.discountLabel}>{tx('discount')} ({rewardTitle(reward.key)})</Text>
+              <Text style={styles.discountValue}>-{discount.toFixed(2)} TND</Text>
+            </View>
+          )}
+
           <View style={styles.totalRow}>
             <Text style={styles.totalLabel}>{t('store.total')}</Text>
             <Text style={styles.totalValue}>{totalLabel}</Text>
           </View>
+        </View>
+
+        {/* Rewards */}
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, rtlText]}>{tx('title')}</Text>
+          <Text style={[styles.rewardBalance, rtlText]}>⭐ {tx('balance')}: {points}</Text>
+          {REDEEM_REWARDS.filter((r) => points >= r.points).length === 0 && (
+            <Text style={[styles.rewardNone, rtlText]}>{tx('none')}</Text>
+          )}
+          {REDEEM_REWARDS.filter((r) => points >= r.points).map((r) => {
+            const selected = rewardKey === r.key;
+            return (
+              <TouchableOpacity
+                key={r.key}
+                style={[styles.rewardOption, selected && styles.rewardOptionOn]}
+                onPress={() => toggleReward(r.key)}
+              >
+                <Text style={styles.rewardCheck}>{selected ? '✓' : '○'}</Text>
+                <Text style={[styles.rewardName, rtlText]}>{rewardTitle(r.key)}</Text>
+                <Text style={styles.rewardCost}>{r.points} {tx('pts')}</Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
 
         {/* Payment method */}
@@ -256,6 +341,16 @@ const styles = StyleSheet.create({
   orderItemName: { fontSize: 14, fontWeight: '600', color: '#1a1a1a' },
   orderItemQty: { fontSize: 12, color: '#888', marginTop: 2 },
   orderItemPrice: { fontSize: 14, fontWeight: '700', color: '#1D9E75' },
+  discountRow: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: 10 },
+  discountLabel: { fontSize: 14, color: '#555', flex: 1 },
+  discountValue: { fontSize: 14, fontWeight: '700', color: '#E24B4A' },
+  rewardBalance: { fontSize: 14, color: '#F59E0B', fontWeight: '600', marginBottom: 10 },
+  rewardNone: { fontSize: 13, color: '#999' },
+  rewardOption: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: '#eee', marginTop: 8 },
+  rewardOptionOn: { borderColor: '#1D9E75', backgroundColor: '#E8F7F1' },
+  rewardCheck: { fontSize: 16, color: '#1D9E75', width: 18, textAlign: 'center' },
+  rewardName: { flex: 1, fontSize: 14, fontWeight: '600', color: '#1a1a1a' },
+  rewardCost: { fontSize: 13, fontWeight: '700', color: '#F59E0B' },
   totalRow: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: 12, marginTop: 4 },
   totalLabel: { fontSize: 16, fontWeight: '700', color: '#1a1a1a' },
   totalValue: { fontSize: 20, fontWeight: '700', color: '#1D9E75' },
