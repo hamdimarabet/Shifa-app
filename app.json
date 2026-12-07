@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "ShifaApp",
+    "name": "Shifa",
     "slug": "ShifaApp",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -13,7 +13,8 @@
       "backgroundColor": "#ffffff"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.hamdi25.ShifaApp"
     },
     "android": {
       "adaptiveIcon": {

@@ -161,6 +161,42 @@ export default function ProfileScreen({ navigation }) {
     }
   };
 
+  const DELETE_TEXT = {
+    button: { ar: 'حذف الحساب', fr: 'Supprimer mon compte', en: 'Delete account' },
+    title: { ar: 'حذف الحساب نهائياً؟', fr: 'Supprimer définitivement le compte ?', en: 'Delete your account?' },
+    body: {
+      ar: 'سيتم حذف حسابك وبياناتك ونقاطك نهائياً. لا يمكن التراجع عن هذا.',
+      fr: 'Votre compte, vos données et vos points seront supprimés définitivement. Action irréversible.',
+      en: 'Your account, data and points will be deleted for good. This cannot be undone.',
+    },
+    done: { ar: 'تم حذف حسابك', fr: 'Votre compte a été supprimé', en: 'Your account was deleted' },
+  };
+  const dt = (key) => DELETE_TEXT[key][language] || DELETE_TEXT[key].en;
+
+  const deleteAccount = () => {
+    Alert.alert(dt('title'), dt('body'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: dt('button'),
+        style: 'destructive',
+        onPress: async () => {
+          const { error } = await supabase.rpc('delete_my_account');
+          if (error) {
+            console.log('DELETE ACCOUNT ERROR:', error);
+            Alert.alert(t('common.error'), t('common.tryAgain'));
+            return;
+          }
+          await supabase.auth.signOut();
+          Alert.alert(dt('done'));
+          navigation.getParent()?.reset({
+            index: 0,
+            routes: [{ name: 'Login' }],
+          });
+        },
+      },
+    ]);
+  };
+
   const logout = () => {
     Alert.alert(t('auth.logout'), t('auth.logoutConfirm'), [
       { text: t('common.cancel'), style: 'cancel' },
@@ -430,6 +466,10 @@ export default function ProfileScreen({ navigation }) {
           <Text style={styles.logoutText}>{t('auth.logout')}</Text>
         </TouchableOpacity>
 
+        <TouchableOpacity style={styles.deleteButton} onPress={deleteAccount}>
+          <Text style={styles.deleteText}>{dt('button')}</Text>
+        </TouchableOpacity>
+
         <View style={{ height: 40 }} />
       </ScrollView>
 
@@ -693,6 +733,8 @@ const styles = StyleSheet.create({
   smallButtonText: { fontSize: 12, fontWeight: '700', color: GREEN },
 
   logoutButton: { marginHorizontal: 16, marginTop: 20, backgroundColor: '#fff', borderRadius: 16, paddingVertical: 15, alignItems: 'center' },
+  deleteButton: { marginHorizontal: 16, marginTop: 12, paddingVertical: 12, alignItems: 'center' },
+  deleteText: { fontSize: 13, color: '#999', textDecorationLine: 'underline' },
   logoutText: { fontSize: 14, fontWeight: '700', color: '#EF4444' },
 
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },

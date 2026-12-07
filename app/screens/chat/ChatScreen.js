@@ -203,6 +203,14 @@ export default function ChatScreen({ navigation }) {
         <View style={styles.onlineIndicator} />
       </View>
 
+      <Text style={styles.disclaimer}>
+        {{
+          ar: 'شفاء يقدم معلومات عامة عن الصحة والعافية، وليست نصيحة طبية. استشر طبيبك.',
+          fr: 'Shifa donne des informations générales de bien-être, pas un avis médical. Consultez votre médecin.',
+          en: 'Shifa gives general wellness information, not medical advice. Ask your doctor.',
+        }[language] || 'Shifa gives general wellness information, not medical advice. Ask your doctor.'}
+      </Text>
+
       <ScrollView
         ref={scrollRef}
         style={styles.messages}
@@ -309,6 +317,7 @@ export default function ChatScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
+  disclaimer: { fontSize: 11, color: '#888', textAlign: 'center', paddingHorizontal: 16, paddingVertical: 6, backgroundColor: '#fafafa' },
   container: { flex: 1, backgroundColor: '#f8f8f8' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, paddingTop: 60, backgroundColor: '#fff', borderBottomWidth: 0.5, borderBottomColor: '#eee' },
   backBtn: { fontSize: 15, color: '#1D9E75', fontWeight: '500' },
