@@ -577,7 +577,7 @@ export default function HomeScreen({
       setMeals(FALLBACK_MEALS);
       setAiTip(t('home.defaultTip'));
     } finally {
-      setRecLoading(false);
+      setLoading(false);
     }
   };
 
@@ -1825,134 +1825,6 @@ export default function HomeScreen({
             </View>
           )}
         </Reveal>
-
-        {/* DAILY AI ACTIONS */}
-
-        {dailyActions.length > 0 ? (
-          <View style={styles.actionsCard}>
-            <View style={styles.cardHeader}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>
-                  {'✅ ' + t('home.todayActions')}
-                </Text>
-
-                <Text style={styles.cardSubtitle}>
-                  {t('home.actionsSubtitle')}
-                </Text>
-              </View>
-
-              <AiBadge text={t("home.actionsBadge")} />
-            </View>
-
-            {dailyActions.map((item, index) => {
-              const actionText =
-                typeof item === 'string'
-                  ? item
-                  : item.action;
-
-              const reasonText =
-                typeof item === 'string'
-                  ? ''
-                  : item.reason;
-
-              return (
-                <View
-                  key={`${actionText}-${index}`}
-                  style={styles.actionItem}
-                >
-                  <View style={styles.actionNumber}>
-                    <Text style={styles.actionNumberText}>
-                      {index + 1}
-                    </Text>
-                  </View>
-
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.actionText}>
-                      {actionText}
-                    </Text>
-
-                    {reasonText ? (
-                      <Text style={styles.actionReason}>
-                        ✨ {reasonText}
-                      </Text>
-                    ) : null}
-                  </View>
-                </View>
-              );
-            })}
-          </View>
-        ) : null}
-
-        {/* WEEKLY SUMMARY */}
-
-        {(weeklySummary ||
-          weeklyMetrics) && (
-          <View
-            style={
-              styles.weeklyCard
-            }
-          >
-            <View
-              style={
-                styles.cardHeader
-              }
-            >
-              <View style={{ flex: 1 }}>
-                <Text
-                  style={
-                    styles.cardTitle
-                  }
-                >
-                  {'✨ ' + t('home.yourWeek')}
-                </Text>
-
-                <Text
-                  style={
-                    styles.cardSubtitle
-                  }
-                >
-                  {t('home.weekTrends')}
-                </Text>
-              </View>
-
-              <AiBadge text={t("home.weeklyInsight")} />
-            </View>
-
-     
-            {weeklySummary ? (
-              <View
-                style={
-                  styles.weeklyInsightBox
-                }
-              >
-                <Text
-                  style={
-                    styles
-                      .weeklyInsightTitle
-                  }
-                >
-                  {'🤖 ' + t('home.shifaInsight')}
-                </Text>
-
-                <Text
-                  style={
-                    styles
-                      .weeklyInsightText
-                  }
-                >
-                  {weeklySummary}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-        )}
-
-
-
-    
-        {/* MEDIA CAROUSEL */}
-        <MediaCarousel />
-
 
 
         {/* SAFETY */}
