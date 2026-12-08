@@ -4,7 +4,7 @@ import { supabase } from './supabase';
 
 /*
  * Loyalty points are earned in four ways only:
- *   - buying: 100 points per item (OrderFormScreen)
+ *   - buying: 100 points per item, added by Supabase once the order is delivered
  *   - the daily check-in: 2 points, first check-in of the day
  *     (the backend /checkin answer says whether it was the first)
  *   - the daily quiz: 2 points (one question a day)
@@ -52,23 +52,20 @@ const todayKey = () => {
   return `${now.getFullYear()}-${month}-${day}`;
 };
 
-/* Adds points to the user's loyalty row, creating it if missing. */
-export async function addLoyaltyPoints(userId, points) {
-  if (!userId || !points) return;
-
+/*
+ * Daily points (check-in, quiz, time in the app). The Supabase function
+ * earn_daily_points decides the amount and gives each reason at most once
+ * a day. Returns the points given (0 if already given today).
+ * Purchase points are added by Supabase when an order is delivered.
+ */
+export async function earnDailyPoints(reason) {
   try {
-    const { data: row } = await supabase
-      .from('loyalty')
-      .select('points')
-      .eq('id', userId)
-      .maybeSingle();
-
-    await supabase.from('loyalty').upsert({
-      id: userId,
-      points: Math.max(0, (row?.points || 0) + points),
-    });
+    const { data, error } = await supabase.rpc('earn_daily_points', { p_reason: reason });
+    if (error) throw error;
+    return data || 0;
   } catch (error) {
-    console.log('ADD LOYALTY POINTS ERROR:', error);
+    console.log('EARN POINTS ERROR:', error);
+    return 0;
   }
 }
 
@@ -141,7 +138,7 @@ export function startAppTimeTracking() {
         );
 
         if (reached) {
-          await addLoyaltyPoints(userId, APP_TIME_POINTS);
+          await earnDailyPoints('app_time');
         }
       })
       .catch((error) => console.log('APP TIME POINTS ERROR:', error));

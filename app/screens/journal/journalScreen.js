@@ -5,7 +5,7 @@ import {
   Modal, Alert
 } from 'react-native';
 import { supabase } from '../../lib/supabase';
-import { addLoyaltyPoints, CHECKIN_POINTS } from '../../lib/loyalty';
+import { earnDailyPoints, CHECKIN_POINTS } from '../../lib/loyalty';
 import { useLanguage } from '../../context/LanguageContext';
 
 const API_URL = (process.env.EXPO_PUBLIC_API_URL || '').replace(/\/+$/, '');
@@ -161,7 +161,7 @@ export default function JournalScreen() {
        * the day's first check-in from either screen gives the points.
        */
       if (firstCheckinToday) {
-        await addLoyaltyPoints(user.id, CHECKIN_POINTS);
+        await earnDailyPoints('checkin');
       }
 
       setModalVisible(false);

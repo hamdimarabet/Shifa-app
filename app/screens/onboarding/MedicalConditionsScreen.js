@@ -66,7 +66,7 @@ export default function MedicalConditionsScreen({ navigation }) {
         return;
       }
 
-      await supabase.from('loyalty').insert({ id: user.id, points: 0 });
+      await supabase.from('loyalty').insert({ id: user.id });
 
       // Profile now exists, so the language context can read it.
       await refreshLanguage();

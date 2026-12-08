@@ -131,7 +131,7 @@ export async function syncBadges({ checkinDates = null, extra = [] } = {}) {
       if (row) {
         await supabase.from('loyalty').update({ badges }).eq('id', userId);
       } else {
-        await supabase.from('loyalty').insert({ id: userId, points: 0, badges });
+        await supabase.from('loyalty').insert({ id: userId, badges });
       }
     }
 

@@ -5,7 +5,7 @@ import {
   KeyboardAvoidingView, Platform
 } from 'react-native';
 import { supabase } from '../../lib/supabase';
-import { addLoyaltyPoints, ORDER_POINTS_PER_ITEM, REDEEM_REWARDS, rewardDiscount } from '../../lib/loyalty';
+import { ORDER_POINTS_PER_ITEM, REDEEM_REWARDS, rewardDiscount } from '../../lib/loyalty';
 import { syncBadges, BADGES, badgeText } from '../../lib/badges';
 import { useLanguage } from '../../context/LanguageContext';
 
@@ -24,6 +24,16 @@ const REDEEM_TEXT = {
   spent: { ar: 'نقطة مستعملة', fr: 'points utilisés', en: 'points used' },
   notEnough: { ar: 'نقاطك لا تكفي لهذه المكافأة', fr: 'Pas assez de points pour cette récompense', en: 'Not enough points for this reward' },
   pts: { ar: 'نقطة', fr: 'pts', en: 'pts' },
+  noEarnWithReward: {
+    ar: 'الطلب بمكافأة لا يمنح نقاطاً جديدة',
+    fr: 'Une commande avec récompense ne rapporte pas de points',
+    en: 'Orders using a reward earn no new points',
+  },
+  afterDelivery: {
+    ar: 'ستُضاف {points} نقطة إلى رصيدك عند استلام الطلب',
+    fr: '{points} points seront ajoutés à la livraison',
+    en: '{points} points will be added once your order is delivered',
+  },
 };
 
 export default function OrderFormScreen({ route, navigation }) {
@@ -42,7 +52,7 @@ export default function OrderFormScreen({ route, navigation }) {
   const update = (key, value) => setForm(prev => ({ ...prev, [key]: value }));
 
   const currencyOf = (item) => item?.currency || 'TND';
-  const pointsToAdd = cart.reduce((sum, i) => sum + i.qty * ORDER_POINTS_PER_ITEM, 0);
+  const pointsPerOrder = cart.reduce((sum, i) => sum + i.qty * ORDER_POINTS_PER_ITEM, 0);
 
   const tx = (key) => REDEEM_TEXT[key][language] || REDEEM_TEXT[key].en;
   const rewardTitle = (key) => REWARD_TITLES[key][language] || REWARD_TITLES[key].en;
@@ -52,6 +62,8 @@ export default function OrderFormScreen({ route, navigation }) {
   const reward = REDEEM_REWARDS.find((r) => r.key === rewardKey) || null;
   const discount = reward ? rewardDiscount(reward.key, cart, total) : 0;
   const finalTotal = Math.max(0, total - discount);
+  // An order paid with reward points earns no new points.
+  const pointsToAdd = reward ? 0 : pointsPerOrder;
   const totalLabel = `${finalTotal.toFixed(2)} TND`;
 
   useEffect(() => {
@@ -103,18 +115,22 @@ export default function OrderFormScreen({ route, navigation }) {
         notes,
         items: cart,
         total: finalTotal,
+        points_spent: reward ? reward.points : 0,
         status: 'pending',
         payment_method: 'COD',
       });
 
     if (error) {
-      Alert.alert(t('common.error'), t('common.tryAgain'));
+      if (String(error.message || '').includes('NOT_ENOUGH_POINTS')) {
+        setRewardKey(null);
+        Alert.alert(t('common.error'), tx('notEnough'));
+      } else {
+        Alert.alert(t('common.error'), t('common.tryAgain'));
+      }
       setLoading(false);
       return;
     }
 
-    // Purchase points minus the reward's cost, in one update.
-    await addLoyaltyPoints(user.id, pointsToAdd - (reward ? reward.points : 0));
 
     // First order / loyal customer badges, shown in the confirmation.
     const { newBadges } = await syncBadges();
@@ -132,9 +148,7 @@ export default function OrderFormScreen({ route, navigation }) {
         name: form.name,
         total: totalLabel,
         city: form.city,
-      })}\n\n${t('order.cod')}\n\n${t('order.orderPointsLine', {
-        points: pointsToAdd,
-      })}${reward ? '\n' + rewardTitle(reward.key) + ': -' + reward.points + ' ' + tx('pts') : ''}${badgeLines.length ? '\n\n' + badgeLines.join('\n') : ''}`,
+      })}\n\n${t('order.cod')}\n\n${pointsToAdd > 0 ? tx('afterDelivery').replace('{points}', pointsToAdd) : ''}${reward ? '\n' + rewardTitle(reward.key) + ': -' + reward.points + ' ' + tx('pts') : ''}${badgeLines.length ? '\n\n' + badgeLines.join('\n') : ''}`,
       [{ text: t('order.great'), onPress: () => navigation.navigate('MainApp') }]
     );
   };
@@ -301,7 +315,9 @@ export default function OrderFormScreen({ route, navigation }) {
         {/* Points info */}
         <View style={styles.pointsCard}>
           <Text style={styles.pointsCardText}>
-            ⭐ {t('store.willEarn', { value: pointsToAdd })}
+            {pointsToAdd > 0
+              ? `⭐ ${t('store.willEarn', { value: pointsToAdd })}`
+              : `ℹ️ ${tx('noEarnWithReward')}`}
           </Text>
         </View>
 

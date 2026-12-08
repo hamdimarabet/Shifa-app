@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
-import { addLoyaltyPoints, QUIZ_POINTS } from '../lib/loyalty';
+import { earnDailyPoints, QUIZ_POINTS } from '../lib/loyalty';
 import { syncBadges, announceNewBadges } from '../lib/badges';
 import { useLanguage } from '../context/LanguageContext';
 
@@ -121,7 +121,7 @@ export async function saveQuizAnswer(index) {
   });
   if (error) return { isCorrect, points: 0 };
 
-  await addLoyaltyPoints(user.id, QUIZ_POINTS);
+  await earnDailyPoints('quiz');
   return { isCorrect, points: QUIZ_POINTS };
 }
 
@@ -223,7 +223,7 @@ export default function DailyQuiz() {
 
       // Points only when the answer was recorded (once a day).
       if (!answerError) {
-        await addLoyaltyPoints(user.id, QUIZ_POINTS);
+        await earnDailyPoints('quiz');
       }
 
       setPlayedToday(true);

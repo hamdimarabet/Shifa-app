@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 
 
 import {
@@ -27,7 +28,7 @@ import { Ionicons } from '@expo/vector-icons';
 import DailyQuiz from '../../components/DailyQuiz';
 import { stripEmoji } from '../../lib/text';
 import {
-  addLoyaltyPoints,
+  earnDailyPoints,
   CHECKIN_POINTS,
   ORDER_POINTS_PER_ITEM,
   getLevelProgress,
@@ -537,6 +538,21 @@ export default function HomeScreen({
     fetchData();
   }, []);
 
+  // Points change on other screens (rewards, orders, quiz): re-read only
+  // the loyalty row when Home comes back into view. Cheap, no AI call.
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      (async () => {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) return;
+        const { data } = await supabase.from('loyalty').select('*').eq('id', user.id).maybeSingle();
+        if (active && data) setLoyalty(data);
+      })();
+      return () => { active = false; };
+    }, [])
+  );
+
   const fetchData = async () => {
     try {
       setLoading(true);
@@ -584,6 +600,8 @@ export default function HomeScreen({
 
   const fetchRecommendations = async (userId, profileData) => {
     setRecLoading(true);
+    // Don't keep showing an old "plan unavailable" while the new one loads.
+    setAiTip((tip) => (tip === t('home.planUnavailable') ? '' : tip));
     try {
       // =========================
       // RECOMMENDATION AGENT
@@ -916,7 +934,7 @@ export default function HomeScreen({
       (async () => {
         // The backend says whether this is the day's first check-in.
         if (checkinData.first_checkin_today === true) {
-          await addLoyaltyPoints(user.id, CHECKIN_POINTS);
+          await earnDailyPoints('checkin');
         }
         await refreshAfterCheckin(user.id);
       })();
@@ -1269,7 +1287,7 @@ export default function HomeScreen({
 
             </View>
 
-            {recLoading && !aiTip ? (
+            {recLoading && (!aiTip || aiTip === t('home.planUnavailable')) ? (
               <View style={{ marginBottom: 16 }}>
                 <Skeleton height={14} style={styles.heroSkeleton} />
                 <Skeleton height={14} width="70%" style={[styles.heroSkeleton, { marginTop: 8 }]} />
