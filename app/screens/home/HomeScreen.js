@@ -265,6 +265,44 @@ function PulseDot() {
 
 
 /* Grey placeholder that pulses while content loads. */
+/* One short sentence that changes every ~1.8 s while the plan loads. */
+const LOADING_STEPS = {
+  ar: [
+    'شفاء تُعدّ لك تمرينك، وجباتك ومنتجاتك…',
+    'لحظات وتكون توصياتك جاهزة…',
+  ],
+  fr: [
+    'Shifa prépare votre séance, vos repas et vos produits…',
+    'Encore quelques secondes…',
+  ],
+  en: [
+    'Shifa is preparing your workout, meals and products…',
+    'Just a few more seconds…',
+  ],
+};
+
+function LoadingSentence({ language, style }) {
+  const steps = LOADING_STEPS[language] || LOADING_STEPS.en;
+  const [index, setIndex] = useState(0);
+  const opacity = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      Animated.timing(opacity, { toValue: 0, duration: 200, useNativeDriver: true }).start(() => {
+        setIndex((i) => (i + 1) % steps.length);
+        Animated.timing(opacity, { toValue: 1, duration: 250, useNativeDriver: true }).start();
+      });
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [steps.length, opacity]);
+
+  return (
+    <Animated.Text style={[style, { opacity }]}>
+      {steps[index]}
+    </Animated.Text>
+  );
+}
+
 function Skeleton({ height = 14, width = '100%', style }) {
   const pulse = useRef(new Animated.Value(0.5)).current;
 
@@ -1288,10 +1326,7 @@ export default function HomeScreen({
             </View>
 
             {recLoading && (!aiTip || aiTip === t('home.planUnavailable')) ? (
-              <View style={{ marginBottom: 16 }}>
-                <Skeleton height={14} style={styles.heroSkeleton} />
-                <Skeleton height={14} width="70%" style={[styles.heroSkeleton, { marginTop: 8 }]} />
-              </View>
+              <LoadingSentence language={language} style={styles.heroTip} />
             ) : (
               <Text style={styles.heroTip}>
                 {stripEmoji(aiTip)}
@@ -1453,6 +1488,13 @@ export default function HomeScreen({
 
 
         {/* TODAY'S WORKOUT */}
+
+        {recLoading ? (
+          <View style={styles.loadingBanner}>
+            <ActivityIndicator size="small" color="#1D9E75" />
+            <LoadingSentence language={language} style={styles.loadingBannerText} />
+          </View>
+        ) : null}
 
         <Reveal index={4}>
           {recLoading ? (
@@ -1628,11 +1670,17 @@ export default function HomeScreen({
           </View>
   
           {recLoading ? (
-            <View style={[styles.emptyCard, { alignItems: 'center', paddingVertical: 28 }]}>
-              <ActivityIndicator size="small" color="#1D9E75" />
-              <Text style={[styles.emptyText, { marginTop: 12, color: '#1D9E75', fontWeight: '600' }]}>
-                {t('home.preparingRecs')}
-              </Text>
+            <View style={styles.sectionCard}>
+              {[0, 1].map((row) => (
+                <View key={row} style={[styles.cardTopRow, row > 0 && { marginTop: 16 }]}>
+                  <Skeleton height={56} width={56} style={{ borderRadius: 14 }} />
+                  <View style={{ flex: 1 }}>
+                    <Skeleton height={16} width="60%" />
+                    <Skeleton height={12} width="85%" style={{ marginTop: 8 }} />
+                    <Skeleton height={12} width="40%" style={{ marginTop: 8 }} />
+                  </View>
+                </View>
+              ))}
             </View>
           ) : products.length === 0 ? (
             <View
@@ -1834,6 +1882,18 @@ export default function HomeScreen({
                   </Text>
                 </TouchableOpacity>
               ) : null}
+            </View>
+          ) : recLoading ? (
+            <View style={styles.sectionCard}>
+              <View style={styles.cardTopRow}>
+                <Skeleton height={44} width={44} style={{ borderRadius: 14 }} />
+                <View style={{ flex: 1 }}>
+                  <Skeleton height={12} width="35%" />
+                  <Skeleton height={18} width="65%" style={{ marginTop: 8 }} />
+                </View>
+              </View>
+              <Skeleton height={64} style={{ marginTop: 16 }} />
+              <Skeleton height={64} style={{ marginTop: 8 }} />
             </View>
           ) : (
             <View style={styles.emptyCard}>
@@ -2764,6 +2824,18 @@ export default function HomeScreen({
 
 
 const styles = StyleSheet.create({
+  loadingBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginHorizontal: 16,
+    marginTop: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    backgroundColor: '#E8F7F1',
+  },
+  loadingBannerText: { flex: 1, fontSize: 14, fontWeight: '600', color: '#1D9E75' },
   iconBubble: {
     alignItems: 'center',
     justifyContent: 'center',
